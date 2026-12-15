@@ -40,6 +40,7 @@ type Device struct {
 	Scope    string `json:"scope"`
 	Local    bool   `json:"local"`
 	Revoked  bool   `json:"revoked"`
+	TokenHash string `json:"tokenHash,omitempty"`
 }
 
 type Session struct {
@@ -61,6 +62,7 @@ type PairReq struct {
 	Status   string `json:"status"` // pending / approved / rejected
 	DeviceID string `json:"deviceId,omitempty"`
 	SID      string `json:"-"`
+	DTok     string `json:"-"`
 }
 
 var (
@@ -225,9 +227,11 @@ func approvePair(id string) (*PairReq, error) {
 	if !ok || req.Status != "pending" {
 		return nil, errors.New("配对请求不存在或已处理")
 	}
-	d := Device{ID: randID(8), Name: req.Name, UA: req.UA, IP: req.IP, Created: time.Now().Unix(), LastSeen: time.Now().Unix(), Scope: "full"}
+	dtok := randID(32)
+	d := Device{ID: randID(8), Name: req.Name, UA: req.UA, IP: req.IP, Created: time.Now().Unix(), LastSeen: time.Now().Unix(), Scope: "full", TokenHash: hashSID(dtok)}
 	devices = append(devices, d)
 	saveDevices()
+	req.DTok = dtok
 	sid := newSessionLocked(d.ID, req.IP)
 	req.Status = "approved"
 	req.DeviceID = d.ID

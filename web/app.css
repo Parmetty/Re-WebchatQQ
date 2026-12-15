@@ -202,9 +202,10 @@ svg path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;str
 .emoji-tabs{display:flex;gap:6px;padding:2px 2px 8px}
 .emoji-tabs button{font-size:12px;padding:4px 10px;border-radius:6px;color:var(--text-3)}
 .emoji-tabs button.on{background:var(--panel-3);color:var(--text)}
-.face-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-height:190px;overflow-y:auto;padding:2px}
-.face-grid button{padding:0;border-radius:8px;overflow:hidden;background:var(--panel-3);aspect-ratio:1}
-.face-grid img{width:100%;height:100%;object-fit:contain}
+.face-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-height:230px;overflow-y:auto;padding:2px;align-content:start;grid-auto-rows:auto}
+.face-grid button{position:relative;display:block;padding:0;border-radius:8px;overflow:hidden;background:var(--panel-3);width:100%;aspect-ratio:1/1;height:auto}
+.face-grid button::before{content:"";display:block;padding-top:100%}
+.face-grid img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .member-card{padding:16px 12px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
 .member-card .avatar{width:64px;height:64px;font-size:20px}
 .member-card .mc-name{font-size:14px;font-weight:600}

@@ -26,7 +26,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.11"
+const version = "0.9.12"
 
 var startAt = time.Now()
 
@@ -379,6 +379,47 @@ func pairSubmit(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"status":"pending","rid":%q}`, req.ID)
 }
 
+// 设备免确认恢复：手机在首次配对批准后拿到 deviceToken（localStorage），
+// 之后会话过期/换网络/IP 变化时用它直接续上，无需主机再次手动批准。
+func deviceResume(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if !allow("resume:"+ip, 30, 0.2) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"status": "failed", "message": "请求过于频繁"})
+		return
+	}
+	var in struct {
+		DeviceToken string `json:"deviceToken"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil || strings.TrimSpace(in.DeviceToken) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "failed", "message": "bad request"})
+		return
+	}
+	h := hashSID(strings.TrimSpace(in.DeviceToken))
+	authMu.Lock()
+	var dev *Device
+	for i := range devices {
+		if devices[i].TokenHash != "" && devices[i].TokenHash == h && !devices[i].Revoked && !devices[i].Local {
+			dev = &devices[i]
+			break
+		}
+	}
+	if dev == nil {
+		authMu.Unlock()
+		noteFailure(ip)
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"status": "failed", "message": "设备凭据无效或已撤销"})
+		return
+	}
+	sid := newSessionLocked(dev.ID, ip)
+	dev.IP = ip
+	dev.LastSeen = time.Now().Unix()
+	saveDevices()
+	authMu.Unlock()
+	resetFailure(ip)
+	setSessionCookie(w, sid)
+	audit("device_resume", dev.Name, ip, dev.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "name": dev.Name})
+}
+
 func pairStatus(w http.ResponseWriter, r *http.Request) {
 	rid := r.URL.Query().Get("rid")
 	authMu.Lock()
@@ -392,7 +433,11 @@ func pairStatus(w http.ResponseWriter, r *http.Request) {
 	if req.Status == "approved" && req.SID != "" {
 		setSessionCookie(w, req.SID)
 		audit("pair_ok", req.Name, req.IP, req.DeviceID)
-		fmt.Fprintf(w, `{"status":"approved","device":%q}`, req.DeviceID)
+		if req.DTok != "" {
+			fmt.Fprintf(w, `{"status":"approved","device":%q,"deviceToken":%q}`, req.DeviceID, req.DTok)
+		} else {
+			fmt.Fprintf(w, `{"status":"approved","device":%q}`, req.DeviceID)
+		}
 		return
 	}
 	fmt.Fprintf(w, `{"status":%q}`, req.Status)
@@ -594,6 +639,7 @@ func main() {
 		}
 	})
 	mux.HandleFunc("/pair/status", pairStatus)
+	mux.HandleFunc("/api/auth/resume", deviceResume)
 	mux.HandleFunc("/ca.crt", func(w http.ResponseWriter, r *http.Request) {
 		b, err := os.ReadFile(filepath.Join(certDir(), "ca.crt"))
 		if err != nil {
