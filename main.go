@@ -26,7 +26,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.7"
+const version = "0.9.8"
 
 var startAt = time.Now()
 
@@ -601,6 +601,7 @@ func main() {
 	mux.HandleFunc("/api/console/open-snowluma", requireAuth(requireMutate(consoleOpenSnowluma)))
 	mux.HandleFunc("/api/console/settings", requireAuth(consoleSettingsHTTP))
 	mux.HandleFunc("/api/console/ports", requireAuth(requireMutate(consoleSetPortsHTTP)))
+	mux.HandleFunc("/api/sets", requireAuth(setsHTTP))
 	mux.HandleFunc("/api/console/qq", requireAuth(qqStatusHTTP))
 	mux.HandleFunc("/api/console/qq/path", requireAuth(requireMutate(qqSetPathHTTP)))
 	mux.HandleFunc("/api/console/qq/launch", requireAuth(requireMutate(qqLaunchHTTP)))

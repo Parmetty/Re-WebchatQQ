@@ -210,6 +210,34 @@ function displayName(uid, fallback) {
 }
 function mediaURL(u) { return u ? ('/media?u=' + encodeURIComponent(u)) : ''; }
 
+function burstAt(x, y) {
+  for (let i = 0; i < 10; i++) {
+    const d = document.createElement('div');
+    d.className = 'burst-dot';
+    const a = (Math.PI * 2 * i) / 10 + Math.random() * 0.5, r = 22 + Math.random() * 20;
+    d.style.left = (x - 3) + 'px'; d.style.top = (y - 3) + 'px';
+    d.style.setProperty('--dx', Math.cos(a) * r + 'px');
+    d.style.setProperty('--dy', Math.sin(a) * r + 'px');
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 600);
+  }
+}
+function uidName(uid) {
+  if (state.me && String(uid) === String(state.me.user_id)) return state.me.nickname || String(uid);
+  const mm = state.memberMap[String(uid)];
+  if (mm) return mm.card || mm.nickname || String(uid);
+  return String(uid);
+}
+function pushSystemMsg(c, type, text) {
+  const m = { id: 'sys-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7), time: Math.floor(Date.now() / 1000), uid: 0, name: '', segs: [], system: true, event: { type: type, text: text } };
+  c.messages.push(m);
+  c.time = m.time;
+  if (!c.preview || c.preview === '' || true) c.preview = text;
+  if (state.active === c.key) renderMessages();
+  cache.put(c);
+  renderList();
+}
+
 /* ---------------- 会话 ---------------- */
 function upsertConv(type, id, name, extra = {}) {
   const key = convKey(type, id);
@@ -233,7 +261,42 @@ function convRow(c, opts = {}) {
     const right = el('div', 'conv-right');
     if (c.time) right.appendChild(el('div', 'conv-time', fmtTime(c.time).split(' ').pop()));
     if (pinned) right.appendChild(el('div', 'pin-dot', '📌'));
-    if (c.unread) right.appendChild(el('div', 'badge', String(c.unread > 99 ? '99+' : c.unread)));
+    if (c.unread) {
+      const badge = el('div', 'badge', String(c.unread > 99 ? '99+' : c.unread));
+      badge.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        try { badge.setPointerCapture(ev.pointerId); } catch {}
+        badge.classList.add('dragging');
+        const sx = ev.clientX, sy = ev.clientY;
+        let moved = 0;
+        const move = (e2) => {
+          const dx = e2.clientX - sx, dy = e2.clientY - sy;
+          moved = Math.hypot(dx, dy);
+          badge.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + Math.max(0.55, 1 - moved / 160) + ')';
+          badge.style.opacity = String(Math.max(0.35, 1 - moved / 140));
+        };
+        const finish = (e2) => {
+          badge.removeEventListener('pointermove', move);
+          badge.removeEventListener('pointerup', finish);
+          badge.removeEventListener('pointercancel', finish);
+          if (moved > 36) {
+            burstAt(e2.clientX, e2.clientY);
+            c.unread = 0;
+            let suppress = true;
+            const stop = (ev2) => { if (suppress) { ev2.stopPropagation(); ev2.preventDefault(); } };
+            node.addEventListener('click', stop, { capture: true, once: true });
+            renderList();
+          } else {
+            badge.classList.remove('dragging');
+            badge.style.transform = ''; badge.style.opacity = '';
+          }
+        };
+        badge.addEventListener('pointermove', move);
+        badge.addEventListener('pointerup', finish);
+        badge.addEventListener('pointercancel', finish);
+      });
+      right.appendChild(badge);
+    }
     node.appendChild(right);
   }
   node.addEventListener('click', () => openConv(c.key));
@@ -410,6 +473,11 @@ function renderMessages() {
       box.appendChild(el('div', 'day-sep', (d.getMonth() + 1) + '月' + d.getDate() + '日'));
       lastTime = 0;
     }
+    if (m.system) {
+      box.appendChild(el('div', 'msg-system', escapeHtml((m.event && m.event.text) || '')));
+      lastTime = m.time;
+      continue;
+    }
     const showTime = state.opts.time && (m.time - lastTime > 300 || lastTime === 0);
     box.appendChild(messageNode(m, showTime));
     lastTime = m.time;
@@ -523,6 +591,9 @@ function showMenu(x, y, m) {
   const rep = el('button', null, '回复');
   rep.onclick = () => { setReply(m); menu.remove(); };
   menu.appendChild(rep);
+  const quote = el('button', null, '引用');
+  quote.onclick = () => { setReply(m); menu.remove(); };
+  menu.appendChild(quote);
   const copy = el('button', null, '复制');
   copy.onclick = () => { navigator.clipboard?.writeText(m.raw || ''); toast('已复制'); menu.remove(); };
   menu.appendChild(copy);
@@ -806,10 +877,19 @@ function handleEvent(d) {
       if (c) { c.messages = c.messages.filter(x => String(x.id) !== String(d.message_id)); cache.put(c); if (state.active === key) renderMessages(); }
     } else if (d.notice_type === 'notify' && d.sub_type === 'poke') {
       toast('有人戳了你一下');
+      const isGroup = !!d.group_id;
+      const selfId = state.me && state.me.user_id;
+      const from = d.sender_id || d.user_id;
+      const to = d.target_id;
+      const convId = isGroup ? d.group_id : (String(from) === String(selfId) ? to : from);
+      const key = convKey(isGroup ? 'group' : 'private', convId);
+      const c = state.convs[key] || upsertConv(isGroup ? 'group' : 'private', convId, isGroup ? ('群 ' + convId) : String(convId));
+      pushSystemMsg(c, 'poke', uidName(from) + ' 戳了戳 ' + uidName(to));
     }
   }
 }
 function previewOf(m) {
+  if (m.system) return (m.event && m.event.text) || '';
   const s = (m.segs || []).filter(x => x.type !== 'reply').map(x => {
     const d = x.data || {};
     if (x.type === 'text') return d.text || '';
@@ -830,6 +910,9 @@ function loadLocalSets() {
 function saveSets() {
   try { localStorage.setItem('qqweb_pins', JSON.stringify([...state.pins])); } catch {}
   try { localStorage.setItem('qqweb_muted', JSON.stringify([...state.muted])); } catch {}
+  try {
+    fetch('/api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-QQWeb': '1' }, body: JSON.stringify({ pins: [...state.pins], muted: [...state.muted] }) }).catch(() => {});
+  } catch {}
 }
 function togglePin(key) {
   if (state.pins.has(key)) state.pins.delete(key); else state.pins.add(key);
@@ -952,6 +1035,9 @@ async function doPoke(uid, conv) {
   if (conv && conv.type === 'group') await api('group_poke', { group_id: Number(conv.id), user_id: Number(uid) });
   else await api('friend_poke', { user_id: Number(uid), target_id: Number(uid) });
   toast('已戳一戳');
+  const key = conv && conv.type === 'group' ? convKey('group', conv.id) : convKey('private', uid);
+  const c = state.convs[key] || upsertConv(conv && conv.type === 'group' ? 'group' : 'private', conv ? conv.id : uid, conv ? conv.name : String(uid));
+  pushSystemMsg(c, 'poke', ((state.me && state.me.nickname) || '我') + ' 戳了戳 ' + uidName(uid));
 }
 async function groupBan(conv, uid, dur) {
   await api('set_group_ban', { group_id: Number(conv.id), user_id: Number(uid), duration: dur });
@@ -1006,6 +1092,18 @@ async function boot() {
   loadOpts();
   loadLocalSets();
   await cache.open().catch(() => {});
+  try {
+    const s = await fetch('/api/sets', { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null));
+    if (s) {
+      if ((s.pins && s.pins.length) || (s.muted && s.muted.length)) {
+        if (s.pins && s.pins.length) state.pins = new Set(s.pins);
+        if (s.muted && s.muted.length) state.muted = new Set(s.muted);
+        try { localStorage.setItem('qqweb_pins', JSON.stringify([...state.pins])); localStorage.setItem('qqweb_muted', JSON.stringify([...state.muted])); } catch {}
+      } else if (state.pins.size || state.muted.size) {
+        fetch('/api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-QQWeb': '1' }, body: JSON.stringify({ pins: [...state.pins], muted: [...state.muted] }) }).catch(() => {});
+      }
+    }
+  } catch {}
   const health = await fetch('/healthz', { credentials: 'same-origin' }).then(r => {
     if (r.status === 401) { location.href = '/pair'; return null; }
     return r.json();

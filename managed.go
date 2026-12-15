@@ -42,6 +42,7 @@ type managedState struct {
 	initPass  string
 	restarts  int
 	nextLoginAt time.Time
+	echoDone    bool
 }
 
 var managed = &managedState{}
@@ -374,6 +375,14 @@ func (m *managedState) tick() {
 		_, _, _ = m.webCall(http.MethodPost, fmt.Sprintf("/api/processes/%d/load", pid), tok, map[string]any{})
 	}
 	if uin != "" {
+		m.mu.RLock()
+		done := m.echoDone
+		m.mu.RUnlock()
+		if !done && m.enableSelfEcho(uin) {
+			m.mu.Lock()
+			m.echoDone = true
+			m.mu.Unlock()
+		}
 		syncOneBotFromSnowluma()
 	}
 }
@@ -401,6 +410,44 @@ func (m *managedState) shutdown() {
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}
+}
+
+// 通过 SnowLuma WebUI 配置接口打开 reportSelfMessage（客户端发消息也回推给网关）
+func (m *managedState) enableSelfEcho(uin string) bool {
+	m.mu.RLock()
+	tok := m.Token
+	m.mu.RUnlock()
+	if tok == "" || uin == "" {
+		return false
+	}
+	st, j, err := m.webCall(http.MethodGet, "/api/config/"+uin, tok, nil)
+	if err != nil || st != 200 {
+		return false
+	}
+	c, _ := j["config"].(map[string]any)
+	if c == nil {
+		return false
+	}
+	nets, _ := c["networks"].(map[string]any)
+	changed := false
+	for _, k := range []string{"httpServers", "wsServers", "httpClients", "wsClients"} {
+		arr, _ := nets[k].([]any)
+		for _, it := range arr {
+			ob, _ := it.(map[string]any)
+			if ob == nil {
+				continue
+			}
+			if v, _ := ob["reportSelfMessage"].(bool); !v {
+				ob["reportSelfMessage"] = true
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return true
+	}
+	st2, _, err2 := m.webCall(http.MethodPost, "/api/config/"+uin, tok, c)
+	return err2 == nil && st2 == 200
 }
 
 func syncOneBotFromSnowluma() {
