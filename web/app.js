@@ -1062,6 +1062,10 @@ function closeSettings() {
 }
 
 /* ---------------- 事件 ---------------- */
+{
+  const bc = document.getElementById('boot-console');
+  if (bc) bc.onclick = () => { location.href = '/console'; };
+}
 $('#send').addEventListener('click', send);
 $('#input').addEventListener('input', autoGrow);
 $('#input').addEventListener('keydown', (e) => {

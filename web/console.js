@@ -32,7 +32,8 @@ async function refresh() {
     $('#ver').textContent = 'v' + (h.version || '-');
     const ready = !m.enabled || (h.bridgeUp && m.injected && m.loggedIn);
     const ld = document.getElementById('loading');
-    if (ld) {
+    if (ld && window.__skipLoading) ld.classList.add('hidden');
+    else if (ld) {
       ld.classList.toggle('hidden', ready);
       if (!ready) {
         const sub = !m.enabled ? '托管未启用' : (!m.qqFound ? '未找到 QQ 客户端：请在下方「QQ 客户端」选择 QQ.exe 并启动' : (m.injected ? '已找到 QQ，等待登录完成…' : '已找到 QQ，正在注入…'));
@@ -161,6 +162,19 @@ $('#quit').onclick = async () => {
   try { await post('/api/console/quit', {}); document.body.innerHTML = '<div style="padding:40px;color:#8b8d93">QQWeb 已退出，可关闭此页面。</div>'; } catch (e) { alert('失败：' + e.message); }
 };
 $('#open-main').onclick = () => location.href = '/';
+const lp = document.getElementById('load-pick');
+if (lp) lp.onclick = async () => {
+  try {
+    const j = await post('/api/console/qq/browse', {});
+    if (j.status === 'ok' && j.path) { await post('/api/console/qq/path', { path: j.path }); refresh(); }
+  } catch (e) { alert('失败：' + e.message); }
+};
+const ll = document.getElementById('load-launch');
+if (ll) ll.onclick = async () => {
+  try { await post('/api/console/qq/launch', {}); alert('已启动 QQ'); refresh(); } catch (e) { alert('失败：' + e.message); }
+};
+const ls = document.getElementById('load-skip');
+if (ls) ls.onclick = () => { window.__skipLoading = true; const ld = document.getElementById('loading'); if (ld) ld.classList.add('hidden'); };
 const qqPick = document.getElementById('qq-pick');
 if (qqPick) qqPick.onclick = async () => {
   try {

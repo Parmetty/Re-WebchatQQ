@@ -61,3 +61,4 @@ pre#log{background:var(--codebg);border:1px solid var(--line);border-radius:8px;
 @keyframes spin{to{transform:rotate(360deg)}}
 .load-title{font-size:15px;font-weight:600}
 .load-sub{font-size:11.5px;color:var(--dim)}
+#loading .load-actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center}
