@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141517" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>QQWeb</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body data-view="list">
+<div id="app">
+
+  <nav id="rail">
+    <div class="rail-top">
+      <div class="avatar me" id="me-avatar"><span>我</span></div>
+    </div>
+    <div class="rail-nav">
+      <button class="rail-btn active i-solid" id="tab-messages" data-tab="message" title="消息" aria-label="消息">
+        <svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>
+      </button>
+      <button class="rail-btn i-solid" id="tab-contacts" data-tab="contact" title="联系人" aria-label="联系人">
+        <svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>
+      </button>
+      <button class="rail-btn i-stroke" id="btn-settings" data-tab="setting" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+      </button>
+    </div>
+    <div class="rail-bottom">
+      <span class="dot" id="conn-dot" title="连接状态"></span>
+    </div>
+  </nav>
+
+  <section id="list-pane">
+    <div id="mobile-tabs" class="mobile-only">
+      <button class="on" data-tab="message">消息</button>
+      <button data-tab="contact">联系人</button>
+    </div>
+    <header class="pane-head">
+      <div class="search">
+        <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.6 4.6 1.4-1.4-4.6-4.6A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+        <input id="search" placeholder="搜索" autocomplete="off">
+      </div>
+      <button class="icon-btn mobile-only" id="btn-settings-m" title="设置">
+        <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 4a9 9 0 0 0-.1-1.3l2-1.5-2-3.4-2.3.9a9 9 0 0 0-2.2-1.3L15.9 2h-7.8l-.5 2.4A9 9 0 0 0 5.4 5.7l-2.3-.9-2 3.4 2 1.5A9 9 0 0 0 3 12c0 .4 0 .9.1 1.3l-2 1.5 2 3.4 2.3-.9a9 9 0 0 0 2.2 1.3l.5 2.4h7.8l.5-2.4a9 9 0 0 0 2.2-1.3l2.3.9 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z"/></svg>
+      </button>
+    </header>
+    <div id="conv-scroll">
+      <div class="conv-group" id="group-convs">
+        <div class="conv-label">群聊</div>
+        <div class="conv-items" id="group-items"></div>
+      </div>
+      <div class="conv-group" id="friend-convs">
+        <div class="conv-label">好友</div>
+        <div class="conv-items" id="friend-items"></div>
+      </div>
+      <div class="empty" id="list-empty">加载中…</div>
+    </div>
+  </section>
+
+  <main id="chat-pane">
+    <header class="chat-head">
+      <button class="icon-btn back mobile-only" id="btn-back" title="返回">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="chat-title">
+        <div class="name" id="chat-name">QQWeb</div>
+        <div class="sub" id="chat-sub">选择一个会话</div>
+      </div>
+      <div class="chat-actions">
+        <button class="icon-btn i-solid" id="btn-members" title="群成员" aria-label="群成员">
+          <svg viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm7 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3.1-5 7-5s7 2 7 5v1H2v-1zm14.5-4.6c2.6.6 4.5 2.2 4.5 4.6v1h-5v-1c0-1.9-.9-3.5-2.4-4.7.9-.1 1.9-.1 2.9.1z"/></svg>
+        </button>
+        <button class="icon-btn i-stroke" id="btn-conv-settings" title="会话设置" aria-label="会话设置">
+          <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h8M16 17h4"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></svg>
+        </button>
+        <button class="icon-btn i-stroke" id="btn-refresh" title="刷新消息" aria-label="刷新消息">
+          <svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+        </button>
+      </div>
+    </header>
+    <div id="messages"></div>
+    <footer class="composer">
+      <div id="reply-bar" hidden>
+        <span class="reply-bar-text"></span>
+        <button id="reply-cancel" title="取消回复">×</button>
+      </div>
+      <div class="composer-row">
+      <div class="tools">
+        <button class="icon-btn i-solid" id="btn-image" title="图片">
+          <svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 12h14l-4.5-6-3.5 4-2-2.5L5 17zm3-6a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg>
+        </button>
+        <button class="icon-btn i-solid" id="btn-emoji" title="表情">
+          <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8.5 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM6.8 13.6h10.4c-.7 2.6-2.7 4.4-5.2 4.4s-4.5-1.8-5.2-4.4z"/></svg>
+        </button>
+      </div>
+      <textarea id="input" rows="1" placeholder="" aria-label="输入消息"></textarea>
+      <button id="send" class="send-btn">发送</button>
+      </div>
+    </footer>
+  </main>
+
+  <aside id="member-pane">
+    <header class="pane-head member-head">
+      <span id="member-title">群成员</span>
+      <button class="icon-btn" id="btn-member-close" title="收起" aria-label="收起">
+        <span class="close-x">×</span>
+      </button>
+    </header>
+    <div id="members"></div>
+  </aside>
+
+  <aside id="settings-drawer" hidden>
+    <header class="drawer-head">
+      <span>设置</span>
+      <button class="icon-btn" id="settings-close" title="关闭">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="drawer-body">
+      <div class="set-group">
+        <div class="set-label">外观</div>
+        <div class="seg" id="theme-seg">
+          <button data-theme="auto">跟随系统</button>
+          <button data-theme="light">浅色</button>
+          <button data-theme="dark">深色</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label class="set-row"><span>显示消息时间</span><input type="checkbox" id="opt-time" checked></label>
+        <label class="set-row"><span>显示真实头像</span><input type="checkbox" id="opt-avatar" checked></label>
+        <label class="set-row"><span>动画表情自动播放</span><input type="checkbox" id="opt-mface" checked></label>
+        <label class="set-row"><span>隐身模式（只在网页显示，不发给其他端）</span><input type="checkbox" id="opt-stealth"></label>
+        <div class="set-hint">关闭（默认）= 正常发送，各端可见；开启 = 消息仅本页可见</div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">数据</div>
+        <button class="ghost-btn" id="clear-cache">清空本地消息缓存</button>
+      </div>
+      <div class="set-group" id="sec-group">
+        <div class="set-label">运行状态</div>
+        <div id="sec-managed"></div>
+        <div class="set-label" style="margin-top:14px">安全 · 配对</div>
+        <div class="conv-meta-row"><span>当前配对码</span><b id="sec-code">-</b></div>
+        <div class="set-hint" id="sec-code-hint">在主机「开始新配对」后，用这里的码在另一台设备上配对。</div>
+        <select class="set-input" id="sec-ttl" style="margin-top:8px">
+          <option value="300">配对码有效期：5 分钟</option>
+          <option value="600" selected>配对码有效期：10 分钟</option>
+          <option value="1800">配对码有效期：30 分钟</option>
+          <option value="86400">配对码有效期：24 小时</option>
+        </select>
+        <button class="ghost-btn" id="sec-rotate" style="margin-top:8px">生成新的配对码</button>
+        <div class="set-hint">配对：另一台设备打开 https://本机IP:8443/pair，填入配对码和访问令牌，然后在下方「待确认设备」点允许。</div>
+        <div class="set-label" style="margin-top:14px">待确认设备</div>
+        <div id="sec-pending"></div>
+        <div class="set-label" style="margin-top:14px">已配对设备</div>
+        <div id="sec-devices"></div>
+        <button class="ghost-btn" id="sec-logout-all" style="margin-top:10px">登出除本机外的所有设备</button>
+        <div class="set-label" style="margin-top:14px">访问令牌</div>
+        <div class="set-hint">首次启动时在控制台打印一次，仅保存哈希。手机配对时需要它。</div>
+        <button class="ghost-btn" id="sec-tok-reset">重置并显示新访问令牌（仅本机）</button>
+        <div class="set-hint" id="sec-tok-show" style="word-break:break-all"></div>
+        <div class="set-label" style="margin-top:14px">修改访问令牌</div>
+        <input class="set-input" id="sec-tok-cur" type="password" placeholder="当前访问令牌">
+        <input class="set-input" id="sec-tok-new" type="password" placeholder="新令牌（≥12 位）" style="margin-top:8px">
+        <button class="ghost-btn" id="sec-tok-save" style="margin-top:8px">保存新令牌</button>
+        <div class="conv-meta-row" style="margin-top:14px"><span>证书指纹</span></div>
+        <div class="set-hint" id="sec-fp" style="word-break:break-all">-</div>
+        <div class="conv-meta-row"><span>本地根证书（当前用户）</span><b id="sec-ca-state">-</b></div>
+        <button class="ghost-btn" id="sec-ca-btn" style="margin-top:8px">安装根证书</button>
+        <div class="set-hint">安装后浏览器不再提示「不安全」；只影响当前 Windows 用户，可随时移除。</div>
+      </div>
+      <div class="set-group">
+        <div class="set-label">最近操作</div>
+        <div id="sec-audit"></div>
+      </div>
+      <div class="set-group about">
+        <div class="set-label">关于</div>
+        <div class="kv"><span>版本</span><b id="about-version">-</b></div>
+        <div class="kv"><span>账号</span><b id="about-uin">-</b></div>
+        <div class="kv"><span>桥接</span><b id="about-bridge">-</b></div>
+      </div>
+    </div>
+    <footer class="drawer-foot">
+      <button class="ghost-btn" id="settings-close-b">关闭</button>
+    </footer>
+  </aside>
+  <aside id="conv-drawer" hidden>
+    <header class="drawer-head">
+      <span id="conv-drawer-title">会话设置</span>
+      <button class="icon-btn" id="conv-drawer-close" title="关闭" aria-label="关闭"><span class="close-x">×</span></button>
+    </header>
+    <div class="drawer-body" id="conv-drawer-body"></div>
+    <footer class="drawer-foot">
+      <button class="ghost-btn" id="conv-drawer-close-b">关闭</button>
+    </footer>
+  </aside>
+  <div id="scrim" hidden></div>
+
+</div>
+<input type="file" id="img-input" accept="image/*" hidden>
+<div id="ca-ask" hidden>
+  <div class="ca-card">
+    <div class="ca-title">安装 QQWeb 本地根证书？</div>
+    <div class="ca-small">让浏览器认可本机 8443 的 HTTPS（不再提示「不安全」）。证书只装进当前 Windows 用户的受信任根，不影响其他网站；可随时在 设置 → 安全 中移除。</div>
+    <div class="ca-actions">
+      <button id="ca-yes">安装证书</button>
+      <button id="ca-no">暂不</button>
+    </div>
+    <div class="ca-err" id="ca-err"></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/security.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

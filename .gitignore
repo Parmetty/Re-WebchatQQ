@@ -1,0 +1,13 @@
+﻿data/
+certs/
+cache/
+logs/
+shots/
+qqweb.json
+*.exe
+dist/
+.tmp/
+.tools/
+step0/
+snowluma/
+node_modules/

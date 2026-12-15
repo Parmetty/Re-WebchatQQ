@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QQWeb 控制台</title>
+<link rel="stylesheet" href="/console.css">
+</head>
+<body>
+<div id="loading">
+  <div class="spinner"></div>
+  <div class="load-title">正在连接 QQ…</div>
+  <div class="load-sub" id="load-sub">正在检测 QQ 客户端与协议端</div>
+</div>
+<header class="top">
+  <div class="brand">QQWeb <span>控制台</span></div>
+  <div class="ver" id="ver">-</div>
+  <div class="spacer"></div>
+  <button class="btn" id="theme-btn">☀ 白天</button>
+  <button class="btn" id="open-main">打开聊天界面</button>
+  <button class="btn danger" id="quit">退出程序</button>
+</header>
+<main class="grid">
+  <section class="card span2">
+    <h2>运行状态</h2>
+    <div class="kv-grid">
+      <div><span>协议端</span><b id="st-backend">-</b></div>
+      <div><span>OneBot</span><b id="st-bridge">-</b></div>
+      <div><span>QQ 客户端</span><b id="st-qq">-</b></div>
+      <div><span>注入</span><b id="st-inject">-</b></div>
+      <div><span>登录</span><b id="st-login">-</b></div>
+      <div><span>账号</span><b id="st-account">-</b></div>
+      <div><span>SnowLuma</span><b id="st-snow">-</b></div>
+      <div><span>运行时长</span><b id="st-uptime">-</b></div>
+    </div>
+    <div class="hint err" id="st-err"></div>
+  </section>
+
+  <section class="card">
+    <h2>配对</h2>
+    <div class="code" id="pair-code">------</div>
+    <div class="hint" id="pair-ttl">-</div>
+    <div class="row">
+      <select id="ttl">
+        <option value="300">5 分钟</option>
+        <option value="600" selected>10 分钟</option>
+        <option value="1800">30 分钟</option>
+        <option value="86400">24 小时</option>
+      </select>
+      <button class="btn" id="rotate">生成新配对码</button>
+    </div>
+    <h3>待确认设备</h3>
+    <div id="pending" class="list"></div>
+    <h3>已配对设备</h3>
+    <div id="devices" class="list"></div>
+    <button class="btn" id="logout-all">登出其他设备</button>
+  </section>
+
+  <section class="card">
+    <h2>QQ 客户端</h2>
+    <div class="hint mono" id="qq-path">-</div>
+    <div class="row">
+      <span class="hint" id="qq-state">-</span>
+    </div>
+    <div class="row">
+      <button class="btn" id="qq-pick">选择 QQ.exe</button>
+      <button class="btn" id="qq-launch">启动 QQ</button>
+    </div>
+    <div class="hint">未检测到 QQ 运行时自动按此路径拉起；若 QQ 需要扫码/密码登录，登录完成后会自动注入。</div>
+  </section>
+
+  <section class="card">
+    <h2>网关与端口</h2>
+    <div class="hint">登录入口（当前网卡地址）：</div>
+    <div id="addrs" class="list" style="margin-top:6px"></div>
+    <div class="row">
+      <label class="hint">HTTPS 端口 <input id="port-https" type="number" min="1024" max="65535"></label>
+      <label class="hint">HTTP 跳转端口 <input id="port-http" type="number" min="1024" max="65535"></label>
+      <button class="btn" id="port-save">保存端口</button>
+    </div>
+    <div class="hint">保存后重启 QQWeb 生效。</div>
+  </section>
+
+  <section class="card">
+    <h2>本地根证书</h2>
+    <div class="row">
+      <b id="ca-state">-</b>
+      <button class="btn" id="ca-btn">安装</button>
+    </div>
+    <div class="hint">安装到当前用户受信任根后浏览器不再提示不安全；可随时移除。</div>
+    <h2 style="margin-top:16px">访问令牌</h2>
+    <div class="row">
+      <button class="btn" id="tok-reset">重置并显示（仅本机）</button>
+    </div>
+    <div class="mono" id="tok-show"></div>
+    <div class="hint mono" id="fp"></div>
+  </section>
+
+  <section class="card span2">
+    <h2>管理</h2>
+    <div class="row">
+      <button class="btn" id="restart-bridge">重启 SnowLuma 并重新注入</button>
+      <button class="btn" id="open-sl">打开 SnowLuma WebUI</button>
+    </div>
+    <div class="hint" id="managed-err"></div>
+  </section>
+
+  <section class="card span2">
+    <h2>日志
+      <span class="tabs">
+        <button class="tab on" data-log="snowluma">SnowLuma</button>
+        <button class="tab" data-log="gateway">网关</button>
+        <button class="tab" data-log="audit">审计</button>
+        <button class="tab" id="log-refresh">刷新</button>
+      </span>
+    </h2>
+    <pre id="log">加载中…</pre>
+  </section>
+</main>
+<script src="/console.js"></script>
+</body>
+</html>

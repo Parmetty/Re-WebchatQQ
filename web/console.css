@@ -1,0 +1,63 @@
+:root{
+  --bg:#0f1012; --top:#131417; --card:#17181b; --card2:#1f2024; --line:#2a2b30;
+  --text:#e8e8ea; --sub:#8b8d93; --dim:#5f6168; --accent:#0a84ff; --ok:#3ad07a; --bad:#ff5f57; --warn:#ffb02e;
+  --codebg:#0b0c0e; --codefg:#c9ccd1; --hover:#26272c;
+}
+html[data-theme="light"]{
+  --bg:#eef0f3; --top:#ffffff; --card:#ffffff; --card2:#f1f3f6; --line:#d9dde3;
+  --text:#1b1c1f; --sub:#5c5f66; --dim:#8b8d93; --accent:#0a6fd6; --ok:#148a4e; --bad:#d93025; --warn:#b45309;
+  --codebg:#f7f8fa; --codefg:#2b2d31; --hover:#e8ebef;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;display:flex;flex-direction:column}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:5px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--dim);border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+.top{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--top);position:sticky;top:0;z-index:5;flex:0 0 auto}
+.brand{font-size:15px;font-weight:600}
+.brand span{color:var(--sub);font-weight:400;font-size:12px;margin-left:4px}
+.ver{font-size:11.5px;color:var(--sub);padding:2px 8px;border:1px solid var(--line);border-radius:10px}
+.spacer{flex:1}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px 18px 30px;width:100%;max-width:none;margin:0;flex:1 1 auto;align-content:start;overflow:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;min-width:0}
+.card.span2{grid-column:1 / -1}
+h2{font-size:13.5px;margin:0 0 10px;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+h3{font-size:12px;color:var(--sub);margin:14px 0 6px;font-weight:500}
+.kv-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 14px}
+.kv-grid>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.kv-grid span{font-size:11px;color:var(--dim)}
+.kv-grid b{font-weight:500;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.code{font-size:30px;letter-spacing:6px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--accent);margin:4px 0 2px}
+.hint{color:var(--dim);font-size:11.5px;line-height:1.6}
+.hint.err{color:var(--bad)}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+select,button{font:inherit}
+input[type=number]{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 6px;width:84px;margin-left:4px}
+select{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+.btn{background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer}
+.btn:hover{background:var(--hover)}
+.btn.danger{color:var(--bad);border-color:var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+.list{display:flex;flex-direction:column;gap:6px}
+.item{display:flex;align-items:center;gap:8px;background:var(--card2);border-radius:8px;padding:7px 9px;font-size:12.5px}
+.item .g{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .s{color:var(--dim);font-size:11px}
+.item button{padding:3px 9px;font-size:12px}
+.tabs{display:flex;gap:4px}
+.tab{background:none;border:1px solid var(--line);color:var(--sub);border-radius:6px;padding:2px 8px;font-size:11.5px;cursor:pointer}
+.tab.on{color:var(--text);border-color:var(--accent);background:color-mix(in srgb, var(--accent) 12%, transparent)}
+pre#log{background:var(--codebg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0;height:260px;overflow:auto;font:11.5px/1.55 Consolas,"Cascadia Mono",monospace;color:var(--codefg);white-space:pre-wrap;word-break:break-all}
+.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:11.5px;word-break:break-all;margin-top:6px;color:var(--warn)}
+@media (max-width:820px){
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .kv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .top{flex-wrap:wrap}
+}
+#loading{position:fixed;inset:0;z-index:400;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:opacity .2s}
+#loading.hidden{display:none}
+#loading .spinner{width:30px;height:30px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-title{font-size:15px;font-weight:600}
+.load-sub{font-size:11.5px;color:var(--dim)}
