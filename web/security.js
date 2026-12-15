@@ -9,6 +9,7 @@ async function secFetch(url, opts) {
   return j;
 }
 
+const __notifiedPending = new Set();
 async function renderSecurity() {
   let j;
   try { j = await secFetch('/api/security'); } catch (e) { return; }
@@ -59,6 +60,10 @@ async function renderSecurity() {
     pend.innerHTML = '';
     if (!j.pending || !j.pending.length) pend.appendChild(el('div', 'set-hint', '暂无待确认设备'));
     (j.pending || []).forEach(function (p) {
+      if (p.id && !__notifiedPending.has(p.id)) {
+        __notifiedPending.add(p.id);
+        if (typeof toast === 'function') toast('新设备请求配对：' + p.name);
+      }
       const row = el('div', 'set-row');
       row.appendChild(el('span', null, escapeHtml(p.name) + ' · ' + escapeHtml(p.ip)));
       const wrap = el('span');
@@ -141,3 +146,10 @@ function bindSecurity() {
     } catch (e) { toast('失败：' + e.message); }
   });
 }
+/* 设置面板打开时自动刷新安全信息（待确认设备实时出现） */
+setInterval(function () {
+  try {
+    const d = document.getElementById('settings-drawer');
+    if (d && !d.hidden && typeof renderSecurity === 'function') renderSecurity();
+  } catch (e) {}
+}, 3000);

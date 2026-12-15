@@ -26,7 +26,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.10"
+const version = "0.9.11"
 
 var startAt = time.Now()
 
