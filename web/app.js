@@ -1073,6 +1073,40 @@ $('#input').addEventListener('paste', async (e) => {
   const img = items.find(i => i.type.startsWith('image/'));
   if (img) { e.preventDefault(); await sendImageFile(img.getAsFile()); }
 });
+async function inputPaste() {
+  try {
+    const cb = navigator.clipboard;
+    if (!cb) { toast('当前环境不支持剪贴板'); return; }
+    if (cb.read) {
+      let items = [];
+      try { items = await cb.read(); } catch (e) {}
+      for (const it of items) {
+        const imgType = (it.types || []).find(x => x.startsWith('image/'));
+        if (imgType) {
+          const blob = await it.getType(imgType);
+          await sendImageFile(new File([blob], 'paste.png', { type: imgType }));
+          return;
+        }
+      }
+    }
+    const txt = await cb.readText();
+    if (txt) { insertAtCursor(txt); return; }
+    toast('剪贴板为空');
+  } catch (e) { toast('粘贴失败：' + (e && e.message || e)); }
+}
+$('#input').addEventListener('contextmenu', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  document.querySelectorAll('.msg-menu').forEach(n => n.remove());
+  const menu = el('div', 'msg-menu');
+  const p = el('button', null, '粘贴');
+  p.onclick = () => { menu.remove(); inputPaste(); };
+  menu.appendChild(p);
+  document.body.appendChild(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px';
+  menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + 'px';
+  setTimeout(() => document.addEventListener('click', () => menu.remove(), { once: true }), 0);
+});
 $('#btn-refresh').addEventListener('click', () => location.reload());
 $('#btn-back').addEventListener('click', () => { document.body.dataset.view = 'list'; $('#app').dataset.members = 'off'; });
 $('#btn-members').addEventListener('click', () => { const a = $('#app'); a.dataset.members = a.dataset.members === 'on' ? 'off' : 'on'; });
@@ -1081,6 +1115,8 @@ $('#search').addEventListener('input', renderList);
 $('#btn-emoji').addEventListener('click', toggleEmoji);
 $('#btn-image').addEventListener('click', () => $('#img-input').click());
 $('#img-input').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; await sendImageFile(f); });
+$('#btn-console').addEventListener('click', () => { location.href = '/console'; });
+$('#open-console').addEventListener('click', () => { location.href = '/console'; });
 $('#btn-settings').addEventListener('click', openSettings);
 $('#btn-settings-m').addEventListener('click', openSettings);
 $('#settings-close-b').addEventListener('click', closeSettings);
