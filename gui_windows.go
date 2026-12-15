@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"sync"
 	"syscall"
 
@@ -68,6 +69,9 @@ func startGUI(consoleURL string) {
 	// WebView2 用系统证书库；未信任本地 CA 时也允许打开（仅这个 WebView 进程）
 	_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--ignore-certificate-errors")
 	go func() {
+		// 关键：Win32 窗口与消息循环必须固定在同一个 OS 线程上，
+		// 否则 Go 调度器把 goroutine 迁移到别的线程后 GetMessageW 收不到本线程的消息，窗口会随机假死
+		runtime.LockOSThread()
 		w := webview2.NewWithOptions(webview2.WebViewOptions{
 			WindowOptions: webview2.WindowOptions{Title: "QQWeb 控制台", Width: wW, Height: wH, IconId: 1, Center: true},
 		})

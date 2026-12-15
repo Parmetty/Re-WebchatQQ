@@ -7,8 +7,9 @@ $('#submit').addEventListener('click', async () => {
   const token = $('#token').value.trim();
   const name = $('#name').value.trim() || (navigator.userAgent.includes('Android') ? 'Android 浏览器' : '浏览器');
   $('#err').textContent = '';
-  if (!/^\d{6}$/.test(code)) { $('#err').textContent = '配对码是 6 位数字'; return; }
-  if (token.length < 8) { $('#err').textContent = '请输入访问令牌'; return; }
+  if (!code && !token) { $('#err').textContent = '配对码和访问令牌任填一个'; return; }
+  if (code && !/^\d{6}$/.test(code)) { $('#err').textContent = '配对码是 6 位数字'; return; }
+  if (token && token.length < 8) { $('#err').textContent = '访问令牌不正确'; return; }
   $('#submit').disabled = true;
   try {
     const r = await fetch('/pair', {

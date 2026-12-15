@@ -191,14 +191,21 @@ func currentPairCode() (string, int) {
 func createPairReq(code, token, name, ua, ip string) (*PairReq, error) {
 	authMu.Lock()
 	defer authMu.Unlock()
-	if time.Now().After(pairExpire) || code != pairCode || code == "" {
-		return nil, errors.New("配对码无效或已过期")
-	}
-	if !verifyAccessToken(token) {
+	codeOK := code != "" && !time.Now().After(pairExpire) && code == pairCode
+	tokenOK := token != "" && verifyAccessToken(token)
+	if !codeOK && !tokenOK {
+		if code == "" && token == "" {
+			return nil, errors.New("配对码和访问令牌任填一个")
+		}
+		if code != "" && !tokenOK {
+			return nil, errors.New("配对码或访问令牌不正确")
+		}
 		return nil, errors.New("访问令牌不正确")
 	}
-	// 一次性：用过就作废
-	pairExpire = time.Now().Add(-time.Second)
+	// 配对码一次性：用过就作废
+	if codeOK {
+		pairExpire = time.Now().Add(-time.Second)
+	}
 	req := &PairReq{ID: randID(8), Name: clip(name, 40), UA: clip(ua, 120), IP: ip, Created: time.Now().Unix(), Status: "pending"}
 	pairReqs[req.ID] = req
 	return req, nil

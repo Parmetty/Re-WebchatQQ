@@ -175,6 +175,16 @@ if (ll) ll.onclick = async () => {
 };
 const ls = document.getElementById('load-skip');
 if (ls) ls.onclick = () => { window.__skipLoading = true; const ld = document.getElementById('loading'); if (ld) ld.classList.add('hidden'); };
+const tcs = document.getElementById('tok-custom-save');
+if (tcs) tcs.onclick = async () => {
+  const v = document.getElementById('tok-custom').value.trim();
+  if (v.length < 8) { alert('访问令牌至少 8 位'); return; }
+  try {
+    const j = await post('/api/security/token/set', { token: v });
+    if (j.status === 'ok') alert('已设置自定义访问令牌');
+    else alert(j.message || '失败');
+  } catch (e) { alert('失败：' + e.message); }
+};
 const qqPick = document.getElementById('qq-pick');
 if (qqPick) qqPick.onclick = async () => {
   try {

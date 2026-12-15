@@ -26,7 +26,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.9"
+const version = "0.9.10"
 
 var startAt = time.Now()
 
@@ -506,6 +506,38 @@ func secRotateCode(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, `{"status":"ok","code":%q,"ttl":%d}`, code, ttl)
 }
 
+// 仅本机（回环）可设置自定义访问令牌
+func secSetTokenLocal(w http.ResponseWriter, r *http.Request) {
+	_, d := identity(r)
+	if d == nil || !d.Local {
+		writeJSON(w, http.StatusForbidden, map[string]any{"status": "failed", "message": "仅本机可设置"})
+		return
+	}
+	var in struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "failed", "message": "bad json"})
+		return
+	}
+	tok := strings.TrimSpace(in.Token)
+	if len(tok) < 8 || len(tok) > 128 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "failed", "message": "访问令牌长度需为 8-128 个字符"})
+		return
+	}
+	salt := randHex(16)
+	sum, err := pbkdf2Key(tok, salt)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"status": "failed", "message": "hash error"})
+		return
+	}
+	cfg.TokenSalt = salt
+	cfg.TokenHash = sum
+	saveConfig()
+	audit("token_set", "", clientIP(r), d.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+}
+
 // 仅本机（回环）可重置访问令牌，返回一次性明文
 func secResetToken(w http.ResponseWriter, r *http.Request) {
 	_, d := identity(r)
@@ -594,6 +626,7 @@ func main() {
 	mux.HandleFunc("/api/security/token", requireAuth(requireMutate(secSetToken)))
 	mux.HandleFunc("/api/security/paircode", requireAuth(requireMutate(secRotateCode)))
 	mux.HandleFunc("/api/security/token/reset", requireAuth(requireMutate(secResetToken)))
+	mux.HandleFunc("/api/security/token/set", requireAuth(requireMutate(secSetTokenLocal)))
 	mux.HandleFunc("/console", consolePage)
 	mux.HandleFunc("/api/console/log", requireAuth(consoleLog))
 	mux.HandleFunc("/api/console/restart-bridge", requireAuth(requireMutate(consoleRestartBridge)))

@@ -32,9 +32,9 @@ const pairHTML = `<!DOCTYPE html>
 
   <div id="form">
     <label>配对码</label>
-    <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+    <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="任填一个">
     <label>访问令牌</label>
-    <input id="token" type="password" autocomplete="off">
+    <input id="token" type="password" autocomplete="off" placeholder="任填一个">
     <label>设备名称</label>
     <input id="name" placeholder="我的手机">
     <button id="submit">配对</button>
