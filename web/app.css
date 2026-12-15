@@ -243,3 +243,9 @@ svg path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;str
   .composer{padding:6px 8px calc(8px + var(--safe-b))}
   .bubble img,.bubble video{max-width:min(150px,40vw)}
 }
+#boot-loading{position:fixed;inset:0;z-index:500;background:var(--bg,#141517);color:var(--text,#e8e8ea);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:opacity .2s}
+#boot-loading.hidden{display:none}
+#boot-loading .boot-spinner{width:30px;height:30px;border:3px solid var(--line,#2c2d31);border-top-color:#0a84ff;border-radius:50%;animation:bootspin 1s linear infinite}
+@keyframes bootspin{to{transform:rotate(360deg)}}
+#boot-loading .boot-title{font-size:15px;font-weight:600}
+#boot-loading .boot-sub{font-size:11.5px;color:var(--sub,#8b8d93);max-width:78%;text-align:center;line-height:1.6}

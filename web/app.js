@@ -66,6 +66,7 @@ function applyTheme() {
 }
 
 /* ---------------- API ---------------- */
+let booting = true;
 async function api(action, params = {}) {
   const r = await fetch('/onebot/api/' + action, {
     method: 'POST',
@@ -82,7 +83,10 @@ async function api(action, params = {}) {
     return { status: 'failed', retcode: r.status, message: msg + (t ? '：' + t.slice(0, 60) : '') };
   }
   const j = await r.json().catch(() => ({ status: 'failed', message: '响应解析失败' }));
-  if (j.status && j.status !== 'ok') toast(j.message || j.wording || (action + ' 失败'));
+  if (j.status && j.status !== 'ok') {
+    const msg = j.message || j.wording || (action + ' 失败');
+    if (!(booting && /协议端不可达|请求失败|响应/.test(msg))) toast(msg);
+  }
   return j;
 }
 
@@ -979,6 +983,26 @@ function faceMenu(x, y, it, refresh) {
 
 /* ---------------- 启动 ---------------- */
 async function boot() {
+  // 等待协议端与 QQ 就绪后再显示界面
+  for (let i = 0; i < 600; i++) {
+    let h = null;
+    try { h = await fetch('/healthz', { credentials: 'same-origin' }).then(r => (r.status === 401 ? (location.href = '/pair', null) : r.json())); } catch {}
+    const m = h && h.managed;
+    const ready = !!(h && h.bridgeUp && (!m || !m.enabled || (m.injected && m.loggedIn)));
+    if (ready) break;
+    const sub = document.getElementById('boot-sub');
+    if (sub) {
+      if (!h) sub.textContent = '正在连接网关…';
+      else if (m && m.enabled && !m.qqFound) sub.textContent = '未找到 QQ 客户端，打开控制台（托盘→打开控制台）设置 QQ.exe 路径';
+      else if (m && m.enabled && m.qqFound && !m.loggedIn) sub.textContent = '已找到 QQ，等待登录完成…';
+      else if (m && m.enabled && m.injected && !m.loggedIn) sub.textContent = '正在注入 QQ…';
+      else sub.textContent = '等待协议端就绪…';
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  booting = false;
+  const bl = document.getElementById('boot-loading');
+  if (bl) bl.classList.add('hidden');
   loadOpts();
   loadLocalSets();
   await cache.open().catch(() => {});
