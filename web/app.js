@@ -193,6 +193,9 @@ function convKey(type, id) { return type + ':' + id; }
 function fileToDataURL(file) {
   return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
 }
+function contentKeyOf(m) {
+  return String(m.uid) + '|' + (m.segs || []).filter(s => s.type !== 'reply').map(s => s.type === 'text' ? ('t:' + ((s.data && s.data.text) || '')) : s.type).join(',');
+}
 function msgKey(m) {
   const body = m.raw || (m.segs || []).map(s => s.type + JSON.stringify(s.data)).join('');
   return String(m.uid) + '|' + m.time + '|' + body;
@@ -210,6 +213,8 @@ function displayName(uid, fallback) {
 }
 function mediaURL(u) { return u ? ('/media?u=' + encodeURIComponent(u)) : ''; }
 
+let badgeDrag = null;
+let suppressConvClickUntil = 0;
 function burstAt(x, y) {
   for (let i = 0; i < 10; i++) {
     const d = document.createElement('div');
@@ -261,45 +266,52 @@ function convRow(c, opts = {}) {
     const right = el('div', 'conv-right');
     if (c.time) right.appendChild(el('div', 'conv-time', fmtTime(c.time).split(' ').pop()));
     if (pinned) right.appendChild(el('div', 'pin-dot', '📌'));
-    if (c.unread) {
+    if (c.unread && !(badgeDrag && badgeDrag.key === c.key)) {
       const badge = el('div', 'badge', String(c.unread > 99 ? '99+' : c.unread));
+      badge.dataset.key = c.key;
       badge.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
-        try { badge.setPointerCapture(ev.pointerId); } catch {}
-        badge.classList.add('dragging');
-        const sx = ev.clientX, sy = ev.clientY;
-        let moved = 0;
+        ev.stopPropagation();
+        const rect = badge.getBoundingClientRect();
+        const ghost = el('div', 'badge badge-ghost', String(c.unread > 99 ? '99+' : c.unread));
+        ghost.style.left = rect.left + 'px';
+        ghost.style.top = rect.top + 'px';
+        ghost.style.width = rect.width + 'px';
+        ghost.style.height = rect.height + 'px';
+        document.body.appendChild(ghost);
+        badgeDrag = { key: c.key, ghost: ghost, startX: ev.clientX, startY: ev.clientY, moved: 0 };
+        badge.style.visibility = 'hidden';
         const move = (e2) => {
-          const dx = e2.clientX - sx, dy = e2.clientY - sy;
-          moved = Math.hypot(dx, dy);
-          badge.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + Math.max(0.55, 1 - moved / 160) + ')';
-          badge.style.opacity = String(Math.max(0.35, 1 - moved / 140));
+          if (!badgeDrag) return;
+          const dx = e2.clientX - badgeDrag.startX, dy = e2.clientY - badgeDrag.startY;
+          badgeDrag.moved = Math.hypot(dx, dy);
+          ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + Math.max(0.55, 1 - badgeDrag.moved / 180) + ')';
+          ghost.style.opacity = String(Math.max(0.35, 1 - badgeDrag.moved / 150));
         };
         const finish = (e2) => {
-          badge.removeEventListener('pointermove', move);
-          badge.removeEventListener('pointerup', finish);
-          badge.removeEventListener('pointercancel', finish);
-          if (moved > 36) {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', finish);
+          window.removeEventListener('pointercancel', finish);
+          if (!badgeDrag || badgeDrag.key !== c.key) return;
+          const d = badgeDrag;
+          badgeDrag = null;
+          d.ghost.remove();
+          if (d.moved > 36) {
             burstAt(e2.clientX, e2.clientY);
             c.unread = 0;
-            let suppress = true;
-            const stop = (ev2) => { if (suppress) { ev2.stopPropagation(); ev2.preventDefault(); } };
-            node.addEventListener('click', stop, { capture: true, once: true });
-            renderList();
-          } else {
-            badge.classList.remove('dragging');
-            badge.style.transform = ''; badge.style.opacity = '';
+            suppressConvClickUntil = Date.now() + 200;
           }
+          renderList();
         };
-        badge.addEventListener('pointermove', move);
-        badge.addEventListener('pointerup', finish);
-        badge.addEventListener('pointercancel', finish);
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', finish);
+        window.addEventListener('pointercancel', finish);
       });
       right.appendChild(badge);
     }
     node.appendChild(right);
   }
-  node.addEventListener('click', () => openConv(c.key));
+  node.addEventListener('click', () => { if (Date.now() < suppressConvClickUntil) return; openConv(c.key); });
   return node;
 }
 
@@ -408,7 +420,7 @@ async function refreshConv(key, withMembers) {
     // 服务端回来的自己消息认领本地回显（避免刷新后出现重复气泡）
     const pend = c.messages.filter(x => x.pending);
     for (const p of pend) {
-      const hit = c.messages.find(x => x !== p && !x.pending && String(x.uid) === String(p.uid) && (x.raw || '') === (p.raw || '') && Math.abs((x.time || 0) - (p.time || 0)) < 300);
+      const hit = c.messages.find(x => x !== p && !x.pending && contentKeyOf(x) === contentKeyOf(p) && Math.abs((x.time || 0) - (p.time || 0)) < 300);
       if (hit) c.messages = c.messages.filter(x => x !== p);
     }
     c.loaded = true;
@@ -577,7 +589,19 @@ function segmentsNode(segs) {
     }
     else if (t === 'forward' || t === 'node') frag.appendChild(el('span', 'mface', d.summary || '聊天记录'));
     else if (t === 'record') frag.appendChild(el('span', 'mface', '语音'));
-    else if (t === 'video') frag.appendChild(el('span', 'mface', '视频'));
+    else if (t === 'video') {
+      let src = '';
+      if (d.url) src = mediaURL(d.url);
+      else if (d.file && /^https?:\/\//.test(d.file)) src = mediaURL(d.file);
+      if (src) {
+        const v = document.createElement('video');
+        v.src = src; v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+        v.style.maxWidth = 'min(240px, 60vw)'; v.style.borderRadius = '8px';
+        if (d.poster) v.poster = mediaURL(d.poster);
+        v.onerror = () => v.replaceWith(el('span', 'mface', '视频'));
+        frag.appendChild(v);
+      } else frag.appendChild(el('span', 'mface', '视频'));
+    }
     else if (t === 'file') frag.appendChild(el('span', 'mface', escapeHtml(d.name || '文件')));
     else if (t === 'json' || t === 'xml') frag.appendChild(el('span', 'mface', '卡片消息'));
     else if (d.text) frag.appendChild(document.createTextNode(d.text));
@@ -695,23 +719,30 @@ async function dispatch(segs, echoSegs) {
   }
 
   const params = { message: segs };
+  const echoTime = Math.floor(Date.now() / 1000);
+  const text = textOf(echoSegs || segs);
+  const echo = normalize({
+    message_id: 'pending-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    time: echoTime, user_id: state.me.user_id,
+    sender: { nickname: state.me.nickname, card: '' }, message: echoSegs || segs, raw_message: text,
+  });
+  echo.pending = true;  // 本地先回显，等服务端事件/历史回来认领
+  c.messages.push(echo);
+  c.preview = previewOf(echo); c.time = echoTime;
+  cache.put(c); renderMessages(); renderList();
   let j;
   if (c.type === 'group') { params.group_id = Number(c.id); j = await api('send_group_msg', params); }
   else { params.user_id = Number(c.id); j = await api('send_private_msg', params); }
   if (j && j.status === 'ok') {
     const id = j.data && j.data.message_id;
-    const text = (echoSegs || segs).map(s => s.type === 'text' ? s.data.text : s.type === 'image' ? '[图片]' : s.type === 'face' ? (FACE_MAP[Number(s.data.id)] || '') : '').join('');
-    const echo = normalize({
-      message_id: id, time: Math.floor(Date.now() / 1000), user_id: state.me.user_id,
-      sender: { nickname: state.me.nickname, card: '' }, message: echoSegs || segs, raw_message: text,
-    });
-    echo.pending = true;  // 等服务端事件回来认领，避免重复气泡
-    c.messages.push(echo);
-    c.preview = previewOf(c.messages[c.messages.length - 1]); c.time = Math.floor(Date.now() / 1000);
+    if (id != null) echo.id = id;
     cache.put(c);
-    renderMessages(); renderList();
     return j;
   }
+  // 发送失败：移除本地回显
+  c.messages = c.messages.filter(x => x !== echo);
+  cache.put(c); renderMessages(); renderList();
+  toast('发送失败' + (j && (j.message || j.wording) ? '：' + (j.message || j.wording) : ''));
   return j;
 }
 
@@ -859,11 +890,14 @@ function handleEvent(d) {
     let c = state.convs[key];
     if (!c) c = upsertConv(isGroup ? 'group' : 'private', id, isGroup ? (d.group_name || '群 ' + id) : ((d.sender && d.sender.nickname) || String(id)));
     const isSelf = state.me && String(m.uid) === String(state.me.user_id);
+    const ck = contentKeyOf(m);
     if (isSelf) {
-      const idx = c.messages.findIndex(x => x.pending && (x.raw || '') === (m.raw || '') && Math.abs((x.time || 0) - (m.time || 0)) < 120);
-      if (idx >= 0) { c.messages[idx] = m; }            // 认领：用服务端版本替换本地回显
-      else if (!c.messages.some(x => msgKey(x) === msgKey(m))) c.messages.push(m);
-    } else if (!c.messages.some(x => msgKey(x) === msgKey(m))) c.messages.push(m);
+      const idx = c.messages.findIndex(x => x.pending && contentKeyOf(x) === ck && Math.abs((x.time || 0) - (m.time || 0)) < 180);
+      if (idx >= 0) c.messages[idx] = m;                 // 认领：用服务端版本替换本地回显
+      else if (!c.messages.some(x => contentKeyOf(x) === ck && Math.abs((x.time || 0) - (m.time || 0)) < 180)) c.messages.push(m);
+    } else if (!c.messages.some(x => msgKey(x) === msgKey(m) || (contentKeyOf(x) === ck && String(x.uid) === String(m.uid) && Math.abs((x.time || 0) - (m.time || 0)) < 30))) {
+      c.messages.push(m);
+    }
     c.preview = previewOf(m); c.time = m.time;
     if (state.active === key) renderMessages();
     else if (!state.muted.has(key)) c.unread = (c.unread || 0) + 1;
@@ -897,6 +931,7 @@ function previewOf(m) {
     if (x.type === 'mface') return d.summary || '[动画表情]';
     if (x.type === 'face') return FACE_MAP[Number(d.id)] || '[表情]';
     if (x.type === 'record') return '[语音]';
+    if (x.type === 'video') return '[视频]';
     return '';
   }).join('');
   return s.slice(0, 60);
