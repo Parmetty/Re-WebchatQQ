@@ -75,6 +75,11 @@ func hostAllowed(r *http.Request) bool {
 			return true
 		}
 	}
+	for _, ip := range lanIPv6s() {
+		if host == strings.ToLower(ip) {
+			return true
+		}
+	}
 	return false
 }
 

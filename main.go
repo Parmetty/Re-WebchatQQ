@@ -26,7 +26,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.12"
+const version = "0.9.13"
 
 var startAt = time.Now()
 
@@ -325,6 +325,9 @@ func health(w http.ResponseWriter, r *http.Request) {
 	urls := []string{}
 	for _, ip := range lanIPs() {
 		urls = append(urls, "https://"+ip+":"+fmt.Sprint(cfg.HTTPSPort))
+	}
+	for _, ip := range lanIPv6s() {
+		urls = append(urls, "https://["+ip+"]:"+fmt.Sprint(cfg.HTTPSPort))
 	}
 	res["addresses"] = urls
 	res["httpsPort"] = cfg.HTTPSPort
@@ -712,6 +715,9 @@ func main() {
 			if h, _, err := net.SplitHostPort(host); err == nil {
 				host = h
 			}
+			if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+				host = "[" + host + "]"
+			}
 			target := "https://" + host + ":" + strconv.Itoa(cfg.HTTPSPort) + r.URL.RequestURI()
 			http.Redirect(w, r, target, http.StatusPermanentRedirect)
 		})
@@ -790,6 +796,29 @@ func lanIPs() []string {
 	return out
 }
 
+func lanIPv6s() []string {
+	var out []string
+	ifaces, _ := net.Interfaces()
+	for _, i := range ifaces {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok || ipn.IP.To4() != nil {
+				continue
+			}
+			ip := ipn.IP
+			if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsLoopback() || ip.IsUnspecified() {
+				continue
+			}
+			out = append(out, ip.String())
+		}
+	}
+	return out
+}
+
 func banner() {
 	fmt.Println()
 	fmt.Println("  QQWeb " + version + "   HTTPS=" + fmt.Sprint(cfg.HTTPSPort) + "   OneBot=" + cfg.OneBotHTTP)
@@ -798,6 +827,9 @@ func banner() {
 	fmt.Println("  （把根CA装进系统信任一次，浏览器就不再提示不安全；手机可访问 https://<本机IP>:" + fmt.Sprint(cfg.HTTPSPort) + "/ca.crt 下载）")
 	if code, ttl := currentPairCode(); code != "" {
 		fmt.Println("  配对码: " + code + "   （" + fmt.Sprint(ttl) + " 秒内有效，一次性）")
+	}
+	for _, ip := range lanIPv6s() {
+		fmt.Println("  公网IPv6: https://[" + ip + "]:" + fmt.Sprint(cfg.HTTPSPort))
 	}
 	for i, ip := range lanIPs() {
 		fmt.Println("  局域网: https://" + ip + ":" + fmt.Sprint(cfg.HTTPSPort))

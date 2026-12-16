@@ -52,6 +52,11 @@ func sanValues() ([]string, []net.IP) {
 			ips = append(ips, p)
 		}
 	}
+	for _, s := range lanIPv6s() {
+		if p := net.ParseIP(s); p != nil {
+			ips = append(ips, p)
+		}
+	}
 	if cfg.Domain != "" {
 		dns = append(dns, cfg.Domain)
 	}

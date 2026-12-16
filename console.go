@@ -112,6 +112,9 @@ func consoleSettingsHTTP(w http.ResponseWriter, r *http.Request) {
 	for _, ip := range lanIPs() {
 		urls = append(urls, "https://"+ip+":"+fmt.Sprint(cfg.HTTPSPort))
 	}
+	for _, ip := range lanIPv6s() {
+		urls = append(urls, "https://["+ip+"]:"+fmt.Sprint(cfg.HTTPSPort))
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"httpsPort": cfg.HTTPSPort, "httpPort": cfg.Port, "addresses": urls,
