@@ -43,6 +43,18 @@ func bootstrapHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"health": h, "groups": groups, "friends": friends})
 }
 
+func isDigits(s string) bool {
+	if s == "" || len(s) > 20 {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // /api/avatars：批量取头像（服务端并发抓取+磁盘缓存，返回 dataURL）——隧道下把 N 次往返压成 1 次
 func avatarsBatchHTTP(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -65,6 +77,9 @@ func avatarsBatchHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		typ, id := parts[0], parts[1]
+		if (typ != "group" && typ != "user") || !isDigits(id) {
+			continue
+		}
 		var key, target string
 		if typ == "group" {
 			key = "av_gh_" + id + "_100"

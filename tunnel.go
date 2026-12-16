@@ -26,13 +26,8 @@ var (
 // 经隧道进来的请求：把 RemoteAddr 改成非回环的公网地址，防止 identity() 把隧道流量当本机信任设备
 func tunnelEntry(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 只信 Cloudflare 边缘设置的 CF-Connecting-IP（客户端无法伪造）；不信任 X-Forwarded-For，防止伪造客户端 IP 绕过限速
 		ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))
-		if ip == "" {
-			xff := r.Header.Get("X-Forwarded-For")
-			if xff != "" {
-				ip = strings.TrimSpace(strings.Split(xff, ",")[0])
-			}
-		}
 		if parsed := net.ParseIP(ip); parsed == nil || parsed.IsLoopback() {
 			ip = "198.18.0.2" // RFC2544 保留段，仅用于标记“非本机隧道流量”
 		}
