@@ -106,6 +106,17 @@
   </section>
 
   <section class="card span2">
+    <h2>远程访问</h2>
+    <div class="row">
+      <button class="btn" id="tunnel-toggle">开启远程访问</button>
+      <span class="hint" id="tunnel-state">未开启</span>
+    </div>
+    <div class="mono" id="tunnel-url"></div>
+    <img id="tunnel-qr" alt="" style="display:none;width:190px;height:190px;background:#fff;padding:6px;border-radius:8px;margin-top:8px">
+    <div class="hint">无需账号/域名：开启后自动生成临时公网 HTTPS 地址（*.trycloudflare.com），手机扫码即达 /pair。关闭后恢复原网络状态。</div>
+  </section>
+
+  <section class="card span2">
     <h2>管理</h2>
     <div class="row">
       <button class="btn" id="restart-bridge">重启 SnowLuma 并重新注入</button>

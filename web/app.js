@@ -159,22 +159,61 @@ function avatarImg(dataUrl) {
   img.style.width = '100%'; img.style.height = '100%'; img.style.objectFit = 'cover';
   return img;
 }
-async function loadAvatar(type, id) {
+const avatarQueue = [];
+let avatarFlushTimer = null;
+function paintAvatar(key, dataUrl) {
+  document.querySelectorAll('[data-avkey="' + CSS.escape(key) + '"]').forEach(node => {
+    node.innerHTML = '';
+    node.appendChild(avatarImg(dataUrl));
+  });
+}
+async function loadAvatarSingle(type, id) {
   const key = type + ':' + id;
   if (avatarCache.has(key) || avatarPending.has(key)) return;
   avatarPending.add(key);
   try {
-    const r = await fetch(avatarURL(type, id));
+    const r = await fetch(avatarURL(type, id), { credentials: 'same-origin' });
     if (!r.ok) return;
     const blob = await r.blob();
     if (!blob.size) return;
     const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
     avatarCache.set(key, dataUrl);
-    document.querySelectorAll('[data-avkey="' + CSS.escape(key) + '"]').forEach(node => {
-      node.innerHTML = '';
-      node.appendChild(avatarImg(dataUrl));
-    });
+    paintAvatar(key, dataUrl);
   } catch {} finally { avatarPending.delete(key); }
+}
+async function flushAvatars() {
+  avatarFlushTimer = null;
+  const batch = avatarQueue.splice(0, avatarQueue.length);
+  if (!batch.length) return;
+  if (batch.length > 100) { avatarQueue.push(...batch.splice(100)); avatarFlushTimer = setTimeout(flushAvatars, 30); }
+  try {
+    const r = await fetch('/api/avatars', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-QQWeb': '1' },
+      body: JSON.stringify({ items: batch.map(b => b.key) }),
+    });
+    if (r.ok) {
+      const j = await r.json();
+      const map = (j && j.avatars) || {};
+      for (const b of batch) {
+        const v = map[b.key];
+        avatarPending.delete(b.key);
+        if (v) { avatarCache.set(b.key, v); paintAvatar(b.key, v); }
+      }
+      return;
+    }
+  } catch {}
+  for (const b of batch) {
+    avatarPending.delete(b.key);
+    loadAvatarSingle(b.type, b.id).catch(() => {});
+  }
+}
+function loadAvatar(type, id) {
+  const key = type + ':' + id;
+  if (avatarCache.has(key) || avatarPending.has(key)) return;
+  avatarPending.add(key);
+  avatarQueue.push({ key, type, id });
+  if (!avatarFlushTimer) avatarFlushTimer = setTimeout(flushAvatars, 30);
 }
 function avatarNode(type, id, name, cls = 'avatar') {
   const n = el('div', cls);
@@ -1103,65 +1142,37 @@ function faceMenu(x, y, it, refresh) {
 }
 
 /* ---------------- 启动 ---------------- */
-async function boot() {
-  // 等待协议端与 QQ 就绪后再显示界面
-  for (let i = 0; i < 600; i++) {
-    let h = null;
-    try { h = await fetch('/healthz', { credentials: 'same-origin' }).then(r => (r.status === 401 ? (location.href = '/pair', null) : r.json())); } catch {}
-    const m = h && h.managed;
-    const ready = !!(h && h.bridgeUp && (!m || !m.enabled || (m.injected && m.loggedIn)));
-    if (ready) break;
-    const sub = document.getElementById('boot-sub');
-    if (sub) {
-      if (!h) sub.textContent = '正在连接网关…';
-      else if (m && m.enabled && !m.qqFound) sub.textContent = '未找到 QQ 客户端，打开控制台（托盘→打开控制台）设置 QQ.exe 路径';
-      else if (m && m.enabled && m.qqFound && !m.loggedIn) sub.textContent = '已找到 QQ，等待登录完成…';
-      else if (m && m.enabled && m.injected && !m.loggedIn) sub.textContent = '正在注入 QQ…';
-      else sub.textContent = '等待协议端就绪…';
-    }
-    await new Promise(r => setTimeout(r, 1000));
+function applyBootstrap(b) {
+  if (!b || !b.health) return false;
+  const health = b.health;
+  const av = document.getElementById('about-version'); if (av) av.textContent = health.version || '-';
+  const au = document.getElementById('about-uin'); if (au) au.textContent = health.login ? (health.login.nickname + ' (' + health.login.user_id + ')') : (health.uin || '-');
+  const ab = document.getElementById('about-bridge'); if (ab) ab.textContent = health.bridgeUp ? '在线' : (health.error ? '离线' : '未知');
+  if (health.login && health.login.user_id) {
+    state.me = health.login;
+    const me = $('#me-avatar');
+    if (me && !me.dataset.setted) { me.dataset.setted = '1'; me.innerHTML = ''; me.appendChild(avatarNode('user', state.me.user_id, state.me.nickname)); }
+    setDot(health.bridgeUp ? 'on' : 'err');
   }
-  booting = false;
-  const bl = document.getElementById('boot-loading');
-  if (bl) bl.classList.add('hidden');
+  if (Array.isArray(b.groups)) state.groups = b.groups;
+  if (Array.isArray(b.friends)) state.friends = b.friends;
+  for (const x of state.groups) upsertConv('group', x.group_id, x.group_name, { memberCount: x.member_count });
+  for (const x of state.friends) upsertConv('private', x.user_id, x.remark || x.nickname);
+  renderList();
+  const m = health.managed;
+  return !!(health.bridgeUp && (!m || !m.enabled || (m.injected && m.loggedIn)));
+}
+async function fetchBootstrap() {
+  const r = await fetch('/api/bootstrap', { credentials: 'same-origin' });
+  if (r.status === 401) { location.href = '/pair'; return null; }
+  if (!r.ok) throw new Error('bootstrap http ' + r.status);
+  return r.json();
+}
+async function boot() {
   loadOpts();
   loadLocalSets();
   await cache.open().catch(() => {});
-  try {
-    const s = await fetch('/api/sets', { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null));
-    if (s) {
-      if ((s.pins && s.pins.length) || (s.muted && s.muted.length)) {
-        if (s.pins && s.pins.length) state.pins = new Set(s.pins);
-        if (s.muted && s.muted.length) state.muted = new Set(s.muted);
-        try { localStorage.setItem('qqweb_pins', JSON.stringify([...state.pins])); localStorage.setItem('qqweb_muted', JSON.stringify([...state.muted])); } catch {}
-      } else if (state.pins.size || state.muted.size) {
-        fetch('/api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-QQWeb': '1' }, body: JSON.stringify({ pins: [...state.pins], muted: [...state.muted] }) }).catch(() => {});
-      }
-    }
-  } catch {}
-  const health = await fetch('/healthz', { credentials: 'same-origin' }).then(r => {
-    if (r.status === 401) { location.href = '/pair'; return null; }
-    return r.json();
-  }).catch(() => null);
-  if (health) {
-    $('#about-version').textContent = health.version || '-';
-    $('#about-uin').textContent = health.login ? (health.login.nickname + ' (' + health.login.user_id + ')') : (health.uin || '-');
-    $('#about-bridge').textContent = health.bridgeUp ? '在线' : (health.error ? '离线' : '未知');
-  }
-  if (health && health.login && health.login.user_id) {
-    state.me = health.login;
-    const me = $('#me-avatar'); me.innerHTML = '';
-    me.appendChild(avatarNode('user', state.me.user_id, state.me.nickname));
-    setDot(health.bridgeUp ? 'on' : 'err');
-  }
-  const safe = (p) => p.catch(() => null);
-  const [g, fr, cached] = await Promise.all([
-    safe(api('get_group_list', {})), safe(api('get_friend_list', {})), cache.all(),
-  ]);
-  state.groups = (g && g.data) || [];
-  state.friends = (fr && fr.data) || [];
-  for (const x of state.groups) upsertConv('group', x.group_id, x.group_name, { memberCount: x.member_count });
-  for (const x of state.friends) upsertConv('private', x.user_id, x.remark || x.nickname);
+  const cached = await cache.all().catch(() => []);
   for (const rec of cached) {
     let c = state.convs[rec.key];
     if (!c && rec.type && rec.id) c = upsertConv(rec.type, rec.id, rec.name || String(rec.id));
@@ -1172,13 +1183,56 @@ async function boot() {
     }
   }
   renderList();
+
+  // 一次往返拿 健康+群+好友（高延迟隧道下省 2 个 RTT）
+  let b = null, ready = false;
+  for (let i = 0; i < 2; i++) {
+    try { b = await fetchBootstrap(); } catch { b = null; }
+    if (b === null) return;
+    ready = applyBootstrap(b);
+    if (ready) break;
+    await new Promise(r => setTimeout(r, 900));
+  }
+  booting = false;
+  const bl = document.getElementById('boot-loading'); if (bl) bl.classList.add('hidden');
+
+  // 集合（置顶/免打扰）同步：不阻塞界面
+  fetch('/api/sets', { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null)).then(s => {
+    if (!s) return;
+    if ((s.pins && s.pins.length) || (s.muted && s.muted.length)) {
+      if (s.pins && s.pins.length) state.pins = new Set(s.pins);
+      if (s.muted && s.muted.length) state.muted = new Set(s.muted);
+      try { localStorage.setItem('qqweb_pins', JSON.stringify([...state.pins])); localStorage.setItem('qqweb_muted', JSON.stringify([...state.muted])); } catch {}
+      renderList();
+    } else if (state.pins.size || state.muted.size) {
+      fetch('/api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-QQWeb': '1' }, body: JSON.stringify({ pins: [...state.pins], muted: [...state.muted] }) }).catch(() => {});
+    }
+  }).catch(() => {});
+
   connectWS();
-  // 桌面宽屏默认展开成员栏
   if (innerWidth >= 1080) $('#app').dataset.members = 'on';
   let last = null;
   try { last = localStorage.getItem('qqweb_last'); } catch {}
   if (last && state.convs[last]) openConv(last);
   else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
+
+  // QQ 还没就绪：后台轮询 bootstrap，不阻塞界面
+  if (!ready) {
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const nb = await fetchBootstrap();
+        if (nb === null) { clearInterval(timer); return; }
+        if (applyBootstrap(nb)) {
+          clearInterval(timer);
+          const sub = document.getElementById('boot-sub'); if (sub) sub.textContent = '';
+          connectWS();
+        }
+      } catch {}
+      if (tries > 90) clearInterval(timer);
+    }, 5000);
+  }
 }
 
 /* ---------------- 设置面板 ---------------- */

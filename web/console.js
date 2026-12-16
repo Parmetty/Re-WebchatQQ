@@ -101,6 +101,16 @@ async function refresh() {
       if (qp) qp.textContent = q.path || '未设置';
       if (qs) qs.textContent = q.path ? (q.exists ? (m.qqFound ? '运行中' : '未运行') : '文件不存在') : '未设置路径';
     } catch {}
+    try {
+      const t = await fetch('/api/console/tunnel', { credentials: 'same-origin' }).then(r => r.json());
+      state.tunnel = t;
+      const tb = document.getElementById('tunnel-toggle'), ts = document.getElementById('tunnel-state');
+      const tu = document.getElementById('tunnel-url'), tq = document.getElementById('tunnel-qr');
+      if (tb) tb.textContent = t.running ? '关闭远程访问' : '开启远程访问';
+      if (ts) ts.textContent = t.running ? '已开启' : (t.error || '未开启');
+      if (tu) tu.textContent = t.running ? (t.url + '/pair') : '';
+      if (tq) { if (t.running && t.qr) { tq.src = t.qr; tq.style.display = 'block'; } else { tq.style.display = 'none'; } }
+    } catch {}
     $('#ca-state').textContent = ca.installed ? '已信任' : '未信任';
     $('#ca-state').style.color = ca.installed ? 'var(--ok)' : 'var(--warn)';
     $('#ca-btn').textContent = ca.installed ? '移除' : '安装';
@@ -184,6 +194,22 @@ if (tcs) tcs.onclick = async () => {
     if (j.status === 'ok') alert('已设置自定义访问令牌');
     else alert(j.message || '失败');
   } catch (e) { alert('失败：' + e.message); }
+};
+let tunnelBusy = false;
+const tunnelToggle = document.getElementById('tunnel-toggle');
+if (tunnelToggle) tunnelToggle.onclick = async () => {
+  if (tunnelBusy) return; tunnelBusy = true;
+  try {
+    if (state.tunnel && state.tunnel.running) {
+      await post('/api/console/tunnel/stop', {});
+    } else {
+      tunnelToggle.textContent = '启动中…';
+      const j = await post('/api/console/tunnel/start', {});
+      if (j.status === 'failed') alert('启动失败：' + (j.message || ''));
+    }
+    refresh();
+  } catch (e) { alert('失败：' + e.message); }
+  tunnelBusy = false;
 };
 const qqPick = document.getElementById('qq-pick');
 if (qqPick) qqPick.onclick = async () => {

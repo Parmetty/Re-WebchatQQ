@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ecdsa"
+	"crypto/tls"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -190,4 +192,31 @@ func ensureCert() (string, string) {
 		log.Printf("[tls] 已签发服务器证书 SAN=%v %v", dns, ips)
 	}
 	return certPath, keyPath
+}
+
+var (
+	certCacheMu  sync.Mutex
+	certCache    *tls.Certificate
+	certCacheMod time.Time
+)
+
+// TLS 握手时按需重读证书（域名/地址变化后 ensureCert 重签，不需要重启进程）
+func serverCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	certPath := filepath.Join(certDir(), "cert.pem")
+	keyPath := filepath.Join(certDir(), "key.pem")
+	st, err := os.Stat(certPath)
+	if err != nil {
+		return nil, err
+	}
+	certCacheMu.Lock()
+	defer certCacheMu.Unlock()
+	if certCache == nil || !st.ModTime().Equal(certCacheMod) {
+		c, err := tls.LoadX509KeyPair(certPath, keyPath)
+		if err != nil {
+			return nil, err
+		}
+		certCache = &c
+		certCacheMod = st.ModTime()
+	}
+	return certCache, nil
 }

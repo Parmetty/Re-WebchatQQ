@@ -1,7 +1,8 @@
 ﻿param(
   [string]$Version = "0.9.4",
   [string]$NodePath = "",
-  [string]$SnowLumaDir = ""
+  [string]$SnowLumaDir = "",
+  [string]$CloudflaredPath = ""
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -21,6 +22,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $app 'runtime\snowluma'), (
 $gui = Join-Path $server 'qqweb-gui.exe'
 if (Test-Path $gui) { Copy-Item $gui (Join-Path $app 'QQWeb.exe') -Force } else { Copy-Item (Join-Path $server 'qqweb.exe') (Join-Path $app 'QQWeb.exe') -Force }
 Copy-Item $NodePath (Join-Path $app 'runtime\node\node.exe') -Force
+if ($CloudflaredPath -and (Test-Path $CloudflaredPath)) { Copy-Item $CloudflaredPath (Join-Path $app 'cloudflared.exe') -Force }
 
 # SnowLuma：只按 release.json 的 entries 拷（不带 config/data/logs/node.exe）
 $rel = Get-Content (Join-Path $snowSrc 'release.json') -Raw | ConvertFrom-Json

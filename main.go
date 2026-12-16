@@ -26,7 +26,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.13"
+const version = "0.9.15"
 
 var startAt = time.Now()
 
@@ -38,6 +38,7 @@ type Config struct {
 	SnowlumaPassword string `json:"snowlumaPassword,omitempty"`
 	CAPromptDone     bool   `json:"caPromptDone,omitempty"`
 	QQPath           string `json:"qqPath,omitempty"`
+	TunnelAuto       bool   `json:"tunnelAuto,omitempty"`
 	TokenHash       string `json:"tokenHash"`
 	TokenSalt       string `json:"tokenSalt"`
 	OneBotHTTP      string `json:"onebotHttp"`
@@ -319,7 +320,7 @@ func mediaProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 /* ---------------- 健康检查 / 配对页 ---------------- */
-func health(w http.ResponseWriter, r *http.Request) {
+func healthPayload() map[string]any {
 	res := map[string]any{"ok": true, "version": version, "backend": backend.Name(), "uptimeSec": int64(time.Since(startAt).Seconds())}
 	res["managed"] = managedStatus()
 	urls := []string{}
@@ -340,8 +341,12 @@ func health(w http.ResponseWriter, r *http.Request) {
 		res["bridgeUp"] = false
 		res["error"] = err.Error()
 	}
+	return res
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(res)
+	_ = json.NewEncoder(w).Encode(healthPayload())
 }
 
 func pairPage(w http.ResponseWriter, r *http.Request) {
@@ -359,6 +364,7 @@ func pairSubmit(w http.ResponseWriter, r *http.Request) {
 		Code  string `json:"code"`
 		Token string `json:"token"`
 		Name  string `json:"name"`
+		FP    string `json:"fp"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -367,7 +373,7 @@ func pairSubmit(w http.ResponseWriter, r *http.Request) {
 	if in.Name == "" {
 		in.Name = "未命名设备"
 	}
-	req, err := createPairReq(strings.TrimSpace(in.Code), strings.TrimSpace(in.Token), in.Name, r.UserAgent(), ip)
+	req, err := createPairReq(strings.TrimSpace(in.Code), strings.TrimSpace(in.Token), in.Name, r.UserAgent(), ip, strings.TrimSpace(in.FP))
 	if err != nil {
 		noteFailure(ip)
 		audit("pair_fail", err.Error(), ip, "")
@@ -379,6 +385,12 @@ func pairSubmit(w http.ResponseWriter, r *http.Request) {
 	resetFailure(ip)
 	audit("pair_request", req.Name, ip, "")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if req.Status == "approved" && req.SID != "" {
+		setSessionCookie(w, req.SID)
+		audit("pair_ok", req.Name, req.IP, req.DeviceID)
+		fmt.Fprintf(w, `{"status":"approved","device":%q,"deviceToken":%q}`, req.DeviceID, req.DTok)
+		return
+	}
 	fmt.Fprintf(w, `{"status":"pending","rid":%q}`, req.ID)
 }
 
@@ -392,18 +404,30 @@ func deviceResume(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		DeviceToken string `json:"deviceToken"`
+		FP          string `json:"fp"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil || strings.TrimSpace(in.DeviceToken) == "" {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil || (strings.TrimSpace(in.DeviceToken) == "" && strings.TrimSpace(in.FP) == "") {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "failed", "message": "bad request"})
 		return
 	}
 	h := hashSID(strings.TrimSpace(in.DeviceToken))
+	fp := strings.TrimSpace(in.FP)
 	authMu.Lock()
 	var dev *Device
-	for i := range devices {
-		if devices[i].TokenHash != "" && devices[i].TokenHash == h && !devices[i].Revoked && !devices[i].Local {
-			dev = &devices[i]
-			break
+	if h != "" {
+		for i := range devices {
+			if devices[i].TokenHash != "" && devices[i].TokenHash == h && !devices[i].Revoked && !devices[i].Local {
+				dev = &devices[i]
+				break
+			}
+		}
+	}
+	if dev == nil && fp != "" {
+		for i := range devices {
+			if devices[i].FP != "" && devices[i].FP == fp && !devices[i].Revoked && !devices[i].Local {
+				dev = &devices[i]
+				break
+			}
 		}
 	}
 	if dev == nil {
@@ -614,7 +638,18 @@ func staticHandler() http.Handler {
 	if err != nil {
 		log.Fatal(err)
 	}
-	return http.FileServer(http.FS(sub))
+	fsrv := http.FileServer(http.FS(sub))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case p == "/" || strings.HasSuffix(p, ".html"):
+			w.Header().Set("Cache-Control", "no-cache")
+		case strings.HasSuffix(p, ".js") || strings.HasSuffix(p, ".css") || strings.HasSuffix(p, ".svg") ||
+			strings.HasSuffix(p, ".ico") || strings.HasSuffix(p, ".png") || strings.HasSuffix(p, ".webmanifest"):
+			w.Header().Set("Cache-Control", "public, max-age=600")
+		}
+		fsrv.ServeHTTP(w, r)
+	})
 }
 
 func main() {
@@ -684,6 +719,9 @@ func main() {
 	mux.HandleFunc("/api/console/settings", requireAuth(consoleSettingsHTTP))
 	mux.HandleFunc("/api/console/ports", requireAuth(requireMutate(consoleSetPortsHTTP)))
 	mux.HandleFunc("/api/sets", requireAuth(setsHTTP))
+	mux.HandleFunc("/api/console/tunnel", requireAuth(tunnelStatusHTTP))
+	mux.HandleFunc("/api/console/tunnel/start", requireAuth(requireMutate(tunnelStartHTTP)))
+	mux.HandleFunc("/api/console/tunnel/stop", requireAuth(requireMutate(tunnelStopHTTP)))
 	mux.HandleFunc("/api/console/qq", requireAuth(qqStatusHTTP))
 	mux.HandleFunc("/api/console/qq/path", requireAuth(requireMutate(qqSetPathHTTP)))
 	mux.HandleFunc("/api/console/qq/launch", requireAuth(requireMutate(qqLaunchHTTP)))
@@ -692,6 +730,8 @@ func main() {
 	mux.HandleFunc("/api/security/ca/install", requireAuth(requireMutate(caInstallHTTP)))
 	mux.HandleFunc("/api/security/ca/remove", requireAuth(requireMutate(caRemoveHTTP)))
 	mux.HandleFunc("/api/security/ca/dismiss", requireAuth(requireMutate(caDismissHTTP)))
+	mux.HandleFunc("/api/bootstrap", requireAuth(bootstrapHTTP))
+	mux.HandleFunc("/api/avatars", requireAuth(avatarsBatchHTTP))
 	mux.HandleFunc("/onebot/api/", requireAuth(requireMutate(proxyAction)))
 	mux.HandleFunc("/onebot/ws", requireAuth(relayWS))
 	mux.HandleFunc("/avatar", requireAuth(avatarProxy))
@@ -707,6 +747,20 @@ func main() {
 	})
 
 	handler := guard(mux)
+
+	// 仅本机回环的内部明文入口：专供隧道（cloudflared / localhost.run）回连；
+	// 经 tunnelEntry 把来源伪造成非回环地址，避免隧道流量被当成“本机免配对”。
+	go func() {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			log.Printf("[tunnel] 内部入口启动失败: %v", err)
+			return
+		}
+		tunnelPlainMu.Lock()
+		tunnelPlainAddr = ln.Addr().String()
+		tunnelPlainMu.Unlock()
+		_ = http.Serve(ln, tunnelEntry(handler))
+	}()
 
 	// HTTP 只做跳转
 	go func() {
@@ -730,7 +784,7 @@ func main() {
 		Addr:              fmt.Sprintf("0.0.0.0:%d", cfg.HTTPSPort),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: serverCertificate},
 	}
 	ln, lerr := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.HTTPSPort))
 	if lerr != nil {
@@ -749,6 +803,12 @@ func main() {
 			}
 		}
 	}()
+	if cfg.TunnelAuto {
+		go func() {
+			time.Sleep(2500 * time.Millisecond)
+			_, _ = startTunnel()
+		}()
+	}
 	if shouldRunGUI() {
 		startGUI("https://127.0.0.1:" + fmt.Sprint(cfg.HTTPSPort) + "/")
 		return

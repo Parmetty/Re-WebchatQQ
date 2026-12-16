@@ -41,6 +41,7 @@ type Device struct {
 	Local    bool   `json:"local"`
 	Revoked  bool   `json:"revoked"`
 	TokenHash string `json:"tokenHash,omitempty"`
+	FP        string `json:"fp,omitempty"`
 }
 
 type Session struct {
@@ -63,6 +64,7 @@ type PairReq struct {
 	DeviceID string `json:"deviceId,omitempty"`
 	SID      string `json:"-"`
 	DTok     string `json:"-"`
+	FP       string `json:"-"`
 }
 
 var (
@@ -190,9 +192,31 @@ func currentPairCode() (string, int) {
 	return pairCode, int(time.Until(pairExpire).Seconds())
 }
 
-func createPairReq(code, token, name, ua, ip string) (*PairReq, error) {
+func createPairReq(code, token, name, ua, ip, fp string) (*PairReq, error) {
 	authMu.Lock()
 	defer authMu.Unlock()
+	// 机器指纹命中已批准设备：直接复用该设备并建会话，不用主机再批准（也不需要配对码/令牌）
+	if fp != "" {
+		for i := range devices {
+			d := &devices[i]
+			if d.Local || d.Revoked || d.FP == "" || d.FP != fp {
+				continue
+			}
+			dtok := randID(32)
+			d.TokenHash = hashSID(dtok)
+			if name != "" {
+				d.Name = clip(name, 10)
+			}
+			d.UA = clip(ua, 120)
+			d.IP = ip
+			d.LastSeen = time.Now().Unix()
+			saveDevices()
+			sid := newSessionLocked(d.ID, ip)
+			req := &PairReq{ID: randID(8), Name: d.Name, UA: d.UA, IP: ip, Created: time.Now().Unix(), Status: "approved", DeviceID: d.ID, SID: sid, DTok: dtok, FP: fp}
+			pairReqs[req.ID] = req
+			return req, nil
+		}
+	}
 	codeOK := code != "" && !time.Now().After(pairExpire) && code == pairCode
 	tokenOK := token != "" && verifyAccessToken(token)
 	if !codeOK && !tokenOK {
@@ -208,7 +232,7 @@ func createPairReq(code, token, name, ua, ip string) (*PairReq, error) {
 	if codeOK {
 		pairExpire = time.Now().Add(-time.Second)
 	}
-	req := &PairReq{ID: randID(8), Name: clip(name, 40), UA: clip(ua, 120), IP: ip, Created: time.Now().Unix(), Status: "pending"}
+	req := &PairReq{ID: randID(8), Name: clip(name, 40), UA: clip(ua, 120), IP: ip, Created: time.Now().Unix(), Status: "pending", FP: fp}
 	pairReqs[req.ID] = req
 	return req, nil
 }
@@ -228,7 +252,7 @@ func approvePair(id string) (*PairReq, error) {
 		return nil, errors.New("配对请求不存在或已处理")
 	}
 	dtok := randID(32)
-	d := Device{ID: randID(8), Name: req.Name, UA: req.UA, IP: req.IP, Created: time.Now().Unix(), LastSeen: time.Now().Unix(), Scope: "full", TokenHash: hashSID(dtok)}
+	d := Device{ID: randID(8), Name: req.Name, UA: req.UA, IP: req.IP, Created: time.Now().Unix(), LastSeen: time.Now().Unix(), Scope: "full", TokenHash: hashSID(dtok), FP: req.FP}
 	devices = append(devices, d)
 	saveDevices()
 	req.DTok = dtok
