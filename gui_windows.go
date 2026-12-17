@@ -72,6 +72,7 @@ func startGUI(consoleURL string) {
 		// 关键：Win32 窗口与消息循环必须固定在同一个 OS 线程上，
 		// 否则 Go 调度器把 goroutine 迁移到别的线程后 GetMessageW 收不到本线程的消息，窗口会随机假死
 		runtime.LockOSThread()
+		installCloseToTraySoon()
 		w := webview2.NewWithOptions(webview2.WebViewOptions{
 			WindowOptions: webview2.WindowOptions{Title: "QQWeb 控制台", Width: wW, Height: wH, IconId: 1, Center: true},
 		})
@@ -80,6 +81,7 @@ func startGUI(consoleURL string) {
 			openBrowser(consoleURL)
 			return
 		}
+		installCloseToTray(uintptr(w.Window()))
 		w.SetTitle("QQWeb 控制台")
 		w.SetSize(int(wW), int(wH), webview2.HintNone)
 		w.SetSize(int(float64(680)*scale), int(float64(500)*scale), webview2.HintMin)
@@ -88,7 +90,7 @@ func startGUI(consoleURL string) {
 		wv = w
 		wvMu.Unlock()
 		w.Run()
-		// 关闭窗口 → 退出整个程序
+		// 正常关闭已被 installCloseToTray 拦截为隐藏到托盘；走到这里说明窗口真的销毁了。
 		systray.Quit()
 		managed.shutdown()
 		os.Exit(0)

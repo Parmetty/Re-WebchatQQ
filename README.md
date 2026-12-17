@@ -10,8 +10,8 @@
 - **外观**：日间/夜间主题（控制台独立开关）、三档响应式（宽屏四栏 / 中间三栏 / 手机单栏）、会话列表与气泡样式参照 QQ NT
 - **管理**：置顶、免打扰、群名片、成员/管理员右键菜单（禁言/设管理/移出/资料）、本地缓存 + 断线补拉
 - **本机控制台**：/console 状态面板、配对码与有效期、待确认/已配对设备、根证书信任、访问令牌重置、网关地址与端口修改、QQ 客户端路径、日志（SnowLuma/网关/审计）、重启桥、退出
-- **桌面 GUI（Windows）**：WebView2 窗口内嵌聊天界面 + 托盘图标（打开控制台/聊天界面/退出），可切换无窗口模式
-- **安全**：强制 HTTPS 8443（本地根 CA 签发叶子证书，首次启动询问是否信任）、6 位一次性配对码 + 访问令牌 + 主机确认、可吊销会话、Host/Origin 校验、安全响应头、SSRF 媒体白名单、审计日志、限速
+- **桌面 GUI（Windows）**：WebView2 窗口内嵌聊天界面 + 托盘图标（打开控制台/聊天界面/退出）；关闭窗口默认隐藏到托盘并继续运行，真正退出走托盘菜单
+- **安全**：强制 HTTPS 8443（本地根 CA 签发叶子证书，首次启动询问是否信任）、6 位一次性配对码 + 访问令牌 + 主机确认、稳定设备指纹自动恢复（兼容旧指纹迁移）、可吊销会话、Host/Origin 校验、安全响应头、SSRF 媒体白名单、审计日志、限速
 - **协议抽象**：Backend 接口（onebot11 已实现 / milky 占位），替换底层不影响上层功能
 
 ## 目录
@@ -27,6 +27,7 @@
       console.go           本机控制台 API/页面
       qqclient*.go         QQ 路径识别、拉起、文件选择
       gui_windows.go       WebView2 窗口 + 托盘
+      close_to_tray_windows.go  关闭窗口隐藏到托盘（Win32 子类化）
       procs_*.go           隐藏子进程窗口 / 注册表读取
       web/                 前端（index.html/app.js/app.css/console.*/pair.js）
       assets/icon.ico      应用图标
@@ -46,15 +47,14 @@
 
 ## 从源码构建（Windows）
 
-需要 Go ≥ 1.24 与 Windows；GUI 需要 WebView2 运行时（Win10/11 一般自带 Edge 即可）：
+需要 Go ≥ 1.24 与 Windows；GUI 需要 WebView2 运行时（Win10/11 一般自带 Edge 即可）。在仓库根目录执行：
 
-    cd server
     go build -trimpath -ldflags "-s -w" -o qqweb.exe .
     go build -trimpath -ldflags "-H=windowsgui -s -w" -o qqweb-gui.exe .
 
-打包（需准备标准 Node 24 的 node.exe 与 SnowLuma 发行包解压目录）：
+打包（需准备标准 Node 24 的 node.exe，并将 SnowLuma 发行包解压到源码根目录的 step0/snowluma）：
 
-    powershell -File scripts/make-dist.ps1 -Version 1.0.0 -NodePath <path\to\node.exe> -SnowLumaDir <path\to\snowluma>
+    powershell -ExecutionPolicy Bypass -File scripts/make-dist.ps1 -Version 1.0.0 -NodePath <path\to\node.exe>
 
 ## 使用
 
@@ -66,7 +66,7 @@
 
 ### 远程访问提示
 
-默认只监听本机局域网地址。外网使用可选 Tailscale/ZeroTier（推荐）、frp/rathole 中转、Cloudflare Tunnel 或端口转发+DDNS。
+默认只监听本机局域网地址。控制台「远程访问」可开启免账号临时公网 HTTPS（优先 Cloudflare Quick Tunnel，失败回退 localhost.run）；手机请用系统浏览器或系统相机扫码，微信内置浏览器可能打不开或提示 No tunnel here，每次重启地址会变化，以页面当前地址为准。也可使用 Tailscale/ZeroTier、frp/rathole 或端口转发+DDNS。
 注意：证书 SAN 目前只包含 localhost/主机名/本机网卡 IP 与配置的 domain，使用 Tailscale IP 或域名访问时需把相应名称加入 SAN（配置 domain）后重启重签。
 
 ## 环境变量

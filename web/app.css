@@ -264,3 +264,8 @@ svg path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;str
 .burst-dot{position:fixed;width:6px;height:6px;border-radius:50%;background:#ff453a;pointer-events:none;z-index:400;animation:burstP .5s ease-out forwards}
 @keyframes burstP{to{transform:translate(var(--dx),var(--dy)) scale(0.2);opacity:0}}
 .badge-ghost{position:fixed!important;z-index:999;pointer-events:none;margin:0;transition:none;box-sizing:border-box}
+/* 主机未就绪提示（手机端不等全屏遮罩，桌面超时后也用它） */
+#host-wait{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);z-index:450;max-width:calc(100vw - 24px);display:flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;background:var(--panel);color:var(--text);border:1px solid var(--line);box-shadow:0 4px 18px #0006;font-size:12px;line-height:1.4;cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#host-wait.hidden{display:none}
+#host-wait::before{content:"";width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:#ff9f0a;animation:hostpulse 1.2s ease-in-out infinite}
+@keyframes hostpulse{50%{opacity:.35}}

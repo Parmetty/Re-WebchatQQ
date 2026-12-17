@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,20 +11,51 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
-// /api/bootstrap：一次往返拿齐 健康状态 + 群列表 + 好友列表（隧道高延迟时把多次 RTT 压成 1 次）
+// healthReady 与前端 applyBootstrap 的就绪判定保持一致。
+func healthReady(h map[string]any) bool {
+	if h == nil {
+		return false
+	}
+	if up, _ := h["bridgeUp"].(bool); !up {
+		return false
+	}
+	m, _ := h["managed"].(map[string]any)
+	if m == nil {
+		return true
+	}
+	if enabled, _ := m["enabled"].(bool); !enabled {
+		return true
+	}
+	inj, _ := m["injected"].(bool)
+	logged, _ := m["loggedIn"].(bool)
+	return inj && logged
+}
+
+// /api/bootstrap：一次往返拿齐 健康状态 + 群列表 + 好友列表（隧道高延迟时把多次 RTT 压成 1 次）。
+// 协议端尚未就绪时只做 2 秒内的快速探活，不调用会阻塞的列表接口；就绪后才并发拉列表。
 func bootstrapHTTP(w http.ResponseWriter, r *http.Request) {
-	var h map[string]any
+	hctx, hcancel := context.WithTimeout(r.Context(), 2500*time.Millisecond)
+	h := healthPayload(hctx)
+	hcancel()
+	if !healthReady(h) {
+		writeJSON(w, 200, map[string]any{"health": h, "groups": nil, "friends": nil})
+		return
+	}
+	lctx, lcancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer lcancel()
 	var groups, friends any
 	var wg sync.WaitGroup
-	wg.Add(3)
-	go func() { defer wg.Done(); h = healthPayload() }()
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		st, out, err := backend.Call("get_group_list", []byte("{}"))
+		st, out, err := backend.Call(lctx, "get_group_list", []byte("{}"))
 		if err == nil && st == 200 {
-			var v struct{ Data any `json:"data"` }
+			var v struct {
+				Data any `json:"data"`
+			}
 			if json.Unmarshal(out, &v) == nil {
 				groups = v.Data
 			}
@@ -31,9 +63,11 @@ func bootstrapHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	go func() {
 		defer wg.Done()
-		st, out, err := backend.Call("get_friend_list", []byte("{}"))
+		st, out, err := backend.Call(lctx, "get_friend_list", []byte("{}"))
 		if err == nil && st == 200 {
-			var v struct{ Data any `json:"data"` }
+			var v struct {
+				Data any `json:"data"`
+			}
 			if json.Unmarshal(out, &v) == nil {
 				friends = v.Data
 			}

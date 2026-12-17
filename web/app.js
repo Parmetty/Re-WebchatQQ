@@ -1169,6 +1169,51 @@ async function fetchBootstrap() {
   if (!r.ok) throw new Error('bootstrap http ' + r.status);
   return r.json();
 }
+function isMobileBoot() {
+  try { return innerWidth <= 720 || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || ''); } catch (e) { return false; }
+}
+function setHostWait(on, text) {
+  const w = document.getElementById('host-wait');
+  if (!w) return;
+  w.hidden = !on;
+  if (on && text) w.textContent = text;
+}
+function hostWaitMessage(h) {
+  const m = h && h.managed;
+  if (m && m.enabled) {
+    if (!m.qqFound) return '电脑端正在启动 QQ 与协议端…';
+    if (!m.injected) return '电脑端已找到 QQ，正在注入…';
+    if (!m.loggedIn) return '电脑端 QQ 等待登录…';
+  }
+  return '正在等待电脑端 QQ 就绪…';
+}
+function enterReadyUI() {
+  if (serverReady) return;
+  serverReady = true;
+  setHostWait(false);
+  connectWS();
+  if (innerWidth >= 1080) $('#app').dataset.members = 'on';
+  let last = null;
+  try { last = localStorage.getItem('qqweb_last'); } catch {}
+  if (last && state.convs[last]) openConv(last);
+  else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
+}
+function startBackgroundBoot(firstDelay) {
+  let delay = 3000;
+  async function tick() {
+    try {
+      const nb = await fetchBootstrap();
+      if (nb === null) return; // 401 已跳转配对页
+      if (applyBootstrap(nb)) { enterReadyUI(); return; }
+      setHostWait(true, hostWaitMessage(nb.health));
+    } catch (e) {
+      setHostWait(true, '与电脑端的连接较慢，自动重试中…');
+    }
+    setTimeout(tick, delay);
+    delay = Math.min(15000, Math.round(delay * 1.5));
+  }
+  setTimeout(tick, firstDelay || 0);
+}
 async function boot() {
   loadOpts();
   loadLocalSets();
@@ -1185,25 +1230,28 @@ async function boot() {
   }
   renderList();
 
-  // 一次往返拿 健康+群+好友（高延迟隧道下省 2 个 RTT）；冷启动时协议端/QQ 要 20-30s 才就绪，期间保持遮罩并显示阶段
-  let b = null, ready = false, tries = 0;
+  const mobile = isMobileBoot();
+  let ready = false;
+  // 手机端与桌面端都保留全屏加载遮罩，刷新后能明确看到正在连接；网络抖动自动重试，
+  // 只有 401 才回配对页，避免以前一次请求失败就永久卡在遮罩。
+  const bootSub = document.getElementById('boot-sub');
+  if (bootSub) bootSub.textContent = '正在连接电脑端 QQ…';
+  let tries = 0;
   while (tries < 80) {
     tries++;
-    try { b = await fetchBootstrap(); } catch { b = null; }
-    if (b === null) return;
+    let b = null, netErr = false;
+    try { b = await fetchBootstrap(); } catch (e) { netErr = true; }
+    if (b === null) {
+      if (!netErr) return; // 401 → fetchBootstrap 已跳转 /pair
+      if (bootSub) bootSub.textContent = '连接波动，正在自动重试…';
+      await new Promise(r => setTimeout(r, 1500));
+      continue;
+    }
     ready = applyBootstrap(b);
     if (ready) break;
-    const hm = b.health && b.health.managed;
-    const sub = document.getElementById('boot-sub');
-    if (sub) {
-      if (hm && hm.enabled && !hm.qqFound) sub.textContent = '正在启动协议端并查找 QQ 客户端…';
-      else if (hm && hm.enabled && hm.qqFound && !hm.injected) sub.textContent = '已找到 QQ，正在注入…';
-      else if (hm && hm.enabled && hm.injected && !hm.loggedIn) sub.textContent = '已注入 QQ，等待登录完成…';
-      else sub.textContent = '正在等待协议端就绪…（首次冷启动约需 10-30 秒）';
-    }
+    if (bootSub) bootSub.textContent = hostWaitMessage(b.health) + '（首次冷启动约需 10-30 秒）';
     await new Promise(r => setTimeout(r, 1500));
   }
-  serverReady = ready;
   booting = false;
   const bl = document.getElementById('boot-loading');
   if (bl) bl.classList.add('hidden');
@@ -1222,33 +1270,12 @@ async function boot() {
   }).catch(() => {});
 
   if (ready) {
-    connectWS();
-    if (innerWidth >= 1080) $('#app').dataset.members = 'on';
-    let last = null;
-    try { last = localStorage.getItem('qqweb_last'); } catch {}
-    if (last && state.convs[last]) openConv(last);
-    else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
+    enterReadyUI();
   } else {
-    // 超过等待仍没就绪：后台继续轮询，期间不触发需要协议端的请求，也不弹「协议端不可达」toast
-    let more = 0;
-    const timer = setInterval(async () => {
-      more++;
-      try {
-        const nb = await fetchBootstrap();
-        if (nb === null) { clearInterval(timer); return; }
-        if (applyBootstrap(nb)) {
-          clearInterval(timer);
-          serverReady = true;
-          connectWS();
-          if (innerWidth >= 1080) $('#app').dataset.members = 'on';
-          let last = null;
-          try { last = localStorage.getItem('qqweb_last'); } catch {}
-          if (last && state.convs[last]) openConv(last);
-          else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
-        }
-      } catch {}
-      if (more > 120) clearInterval(timer);
-    }, 4000);
+    // 超过等待仍未就绪时转入后台低频重试，期间不弹「协议端不可达」toast
+    serverReady = false;
+    setHostWait(true, mobile ? '正在连接电脑端 QQ…' : '电脑端尚未就绪，后台重试中…');
+    startBackgroundBoot(0);
   }
 }
 
@@ -1269,6 +1296,8 @@ function closeSettings() {
 {
   const bc = document.getElementById('boot-console');
   if (bc) bc.onclick = () => { location.href = '/console'; };
+  const hw = document.getElementById('host-wait');
+  if (hw) hw.onclick = () => { location.href = '/console'; };
 }
 $('#send').addEventListener('click', send);
 $('#input').addEventListener('input', autoGrow);

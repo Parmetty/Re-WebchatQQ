@@ -1,9 +1,10 @@
 package main
 
 import (
+	"context"
 	cryptorand "crypto/rand"
-	"crypto/tls"
 	"crypto/sha1"
+	"crypto/tls"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -26,27 +27,27 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "0.9.17"
+const version = "0.9.20"
 
 var startAt = time.Now()
 
 type Config struct {
-	Port            int    `json:"port"`
-	HTTPSPort       int    `json:"httpsPort"`
-	Domain          string `json:"domain"`
-	Backend         string `json:"backend"`
+	Port             int    `json:"port"`
+	HTTPSPort        int    `json:"httpsPort"`
+	Domain           string `json:"domain"`
+	Backend          string `json:"backend"`
 	SnowlumaPassword string `json:"snowlumaPassword,omitempty"`
 	CAPromptDone     bool   `json:"caPromptDone,omitempty"`
 	QQPath           string `json:"qqPath,omitempty"`
 	TunnelAuto       bool   `json:"tunnelAuto,omitempty"`
-	TokenHash       string `json:"tokenHash"`
-	TokenSalt       string `json:"tokenSalt"`
-	OneBotHTTP      string `json:"onebotHttp"`
-	OneBotHTTPToken string `json:"onebotHttpToken"`
-	OneBotWS        string `json:"onebotWs"`
-	OneBotWSToken   string `json:"onebotWsToken"`
-	UIN             string `json:"uin"`
-	ConfigPath      string `json:"-"`
+	TokenHash        string `json:"tokenHash"`
+	TokenSalt        string `json:"tokenSalt"`
+	OneBotHTTP       string `json:"onebotHttp"`
+	OneBotHTTPToken  string `json:"onebotHttpToken"`
+	OneBotWS         string `json:"onebotWs"`
+	OneBotWSToken    string `json:"onebotWsToken"`
+	UIN              string `json:"uin"`
+	ConfigPath       string `json:"-"`
 }
 
 var cfg Config
@@ -118,7 +119,9 @@ func loadConfig() {
 	if cfg.HTTPSPort == 0 {
 		cfg.HTTPSPort = 8443
 	}
-	if cfg.Backend == "" { cfg.Backend = "onebot11" }
+	if cfg.Backend == "" {
+		cfg.Backend = "onebot11"
+	}
 
 	if cfg.OneBotHTTP == "" || cfg.OneBotWS == "" {
 		if path, base := findSnowLumaConfig(); path != "" {
@@ -176,9 +179,12 @@ func saveConfig() {
 /* ---------------- 协议端转发（OneBot 合同；底层由 Backend 决定） ---------------- */
 func proxyAction(w http.ResponseWriter, r *http.Request) {
 	action := strings.TrimPrefix(r.URL.Path, "/onebot/api/")
-	if action == "" { http.Error(w, "missing action", http.StatusBadRequest); return }
+	if action == "" {
+		http.Error(w, "missing action", http.StatusBadRequest)
+		return
+	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
-	st, out, err := backend.Call(action, body)
+	st, out, err := backend.Call(r.Context(), action, body)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusBadGateway)
@@ -320,7 +326,7 @@ func mediaProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 /* ---------------- 健康检查 / 配对页 ---------------- */
-func healthPayload() map[string]any {
+func healthPayload(ctx context.Context) map[string]any {
 	res := map[string]any{"ok": true, "version": version, "backend": backend.Name(), "uptimeSec": int64(time.Since(startAt).Seconds())}
 	res["managed"] = managedStatus()
 	urls := []string{}
@@ -333,10 +339,12 @@ func healthPayload() map[string]any {
 	res["addresses"] = urls
 	res["httpsPort"] = cfg.HTTPSPort
 	res["httpPort"] = cfg.Port
-	data, err := backend.Probe()
+	data, err := backend.Probe(ctx)
 	if err == nil {
 		res["bridgeUp"] = true
-		if data != nil { res["login"] = data }
+		if data != nil {
+			res["login"] = data
+		}
 	} else {
 		res["bridgeUp"] = false
 		res["error"] = err.Error()
@@ -345,8 +353,10 @@ func healthPayload() map[string]any {
 }
 
 func health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2500*time.Millisecond)
+	defer cancel()
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(healthPayload())
+	_ = json.NewEncoder(w).Encode(healthPayload(ctx))
 }
 
 func pairPage(w http.ResponseWriter, r *http.Request) {
@@ -361,10 +371,11 @@ func pairSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Code  string `json:"code"`
-		Token string `json:"token"`
-		Name  string `json:"name"`
-		FP    string `json:"fp"`
+		Code     string `json:"code"`
+		Token    string `json:"token"`
+		Name     string `json:"name"`
+		FP       string `json:"fp"`
+		FPLegacy string `json:"fpLegacy"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -373,7 +384,7 @@ func pairSubmit(w http.ResponseWriter, r *http.Request) {
 	if in.Name == "" {
 		in.Name = "未命名设备"
 	}
-	req, err := createPairReq(strings.TrimSpace(in.Code), strings.TrimSpace(in.Token), in.Name, r.UserAgent(), ip, strings.TrimSpace(in.FP))
+	req, err := createPairReq(strings.TrimSpace(in.Code), strings.TrimSpace(in.Token), in.Name, r.UserAgent(), ip, strings.TrimSpace(in.FP), strings.TrimSpace(in.FPLegacy))
 	if err != nil {
 		noteFailure(ip)
 		audit("pair_fail", err.Error(), ip, "")
@@ -405,13 +416,15 @@ func deviceResume(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		DeviceToken string `json:"deviceToken"`
 		FP          string `json:"fp"`
+		FPLegacy    string `json:"fpLegacy"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil || (strings.TrimSpace(in.DeviceToken) == "" && strings.TrimSpace(in.FP) == "") {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&in); err != nil || (strings.TrimSpace(in.DeviceToken) == "" && strings.TrimSpace(in.FP) == "" && strings.TrimSpace(in.FPLegacy) == "") {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"status": "failed", "message": "bad request"})
 		return
 	}
 	h := hashSID(strings.TrimSpace(in.DeviceToken))
 	fp := strings.TrimSpace(in.FP)
+	fpLegacy := strings.TrimSpace(in.FPLegacy)
 	authMu.Lock()
 	var dev *Device
 	if h != "" {
@@ -422,13 +435,8 @@ func deviceResume(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if dev == nil && fp != "" {
-		for i := range devices {
-			if devices[i].FP != "" && devices[i].FP == fp && !devices[i].Revoked && !devices[i].Local {
-				dev = &devices[i]
-				break
-			}
-		}
+	if dev == nil {
+		dev = findDeviceByFPLocked(fp, fpLegacy)
 	}
 	if dev == nil {
 		authMu.Unlock()
@@ -439,6 +447,7 @@ func deviceResume(w http.ResponseWriter, r *http.Request) {
 	sid := newSessionLocked(dev.ID, ip)
 	dev.IP = ip
 	dev.LastSeen = time.Now().Unix()
+	upgradeDeviceFPLocked(dev, fp, fpLegacy)
 	saveDevices()
 	authMu.Unlock()
 	resetFailure(ip)
@@ -569,9 +578,15 @@ func secRotateCode(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 512)).Decode(&in)
 	d := defaultPairTTL
-	if in.TTL > 0 { d = time.Duration(in.TTL) * time.Second }
-	if d < minPairTTL { d = minPairTTL }
-	if d > maxPairTTL { d = maxPairTTL }
+	if in.TTL > 0 {
+		d = time.Duration(in.TTL) * time.Second
+	}
+	if d < minPairTTL {
+		d = minPairTTL
+	}
+	if d > maxPairTTL {
+		d = maxPairTTL
+	}
 	rotatePairCode(d)
 	code, ttl := currentPairCode()
 	audit("paircode_rotate", "", clientIP(r), "")
@@ -920,6 +935,7 @@ func startCAAsk() {
 		maybePromptCA()
 	}()
 }
+
 // 探测本机指定端口上是否已有 QQWeb 实例（忽略自签证书）
 func isQQWebRunning(port int) bool {
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}

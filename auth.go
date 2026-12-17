@@ -24,24 +24,25 @@ const (
 	defaultPairTTL = 10 * time.Minute
 	minPairTTL     = 60 * time.Second
 	maxPairTTL     = 24 * time.Hour
-	sessionTTL    = 7 * 24 * time.Hour  // 滑动
-	sessionIdle   = 72 * time.Hour      // 闲置失效
-	pbkdf2Iter    = 210000
-	cookieName    = "qqweb_sid"
+	sessionTTL     = 7 * 24 * time.Hour // 滑动
+	sessionIdle    = 72 * time.Hour     // 闲置失效
+	pbkdf2Iter     = 210000
+	cookieName     = "qqweb_sid"
 )
 
 type Device struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	UA       string `json:"ua"`
-	IP       string `json:"ip"`
-	Created  int64  `json:"created"`
-	LastSeen int64  `json:"lastSeen"`
-	Scope    string `json:"scope"`
-	Local    bool   `json:"local"`
-	Revoked  bool   `json:"revoked"`
-	TokenHash string `json:"tokenHash,omitempty"`
-	FP        string `json:"fp,omitempty"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	UA        string   `json:"ua"`
+	IP        string   `json:"ip"`
+	Created   int64    `json:"created"`
+	LastSeen  int64    `json:"lastSeen"`
+	Scope     string   `json:"scope"`
+	Local     bool     `json:"local"`
+	Revoked   bool     `json:"revoked"`
+	TokenHash string   `json:"tokenHash,omitempty"`
+	FP        string   `json:"fp,omitempty"`
+	FPAlt     []string `json:"fpAlt,omitempty"`
 }
 
 type Session struct {
@@ -65,6 +66,7 @@ type PairReq struct {
 	SID      string `json:"-"`
 	DTok     string `json:"-"`
 	FP       string `json:"-"`
+	FPLegacy string `json:"-"`
 }
 
 var (
@@ -174,8 +176,12 @@ func verifyAccessToken(tok string) bool {
 
 /* ---------------- 配对码 ---------------- */
 func rotatePairCode(ttl time.Duration) {
-	if ttl < minPairTTL { ttl = minPairTTL }
-	if ttl > maxPairTTL { ttl = maxPairTTL }
+	if ttl < minPairTTL {
+		ttl = minPairTTL
+	}
+	if ttl > maxPairTTL {
+		ttl = maxPairTTL
+	}
 	authMu.Lock()
 	defer authMu.Unlock()
 	pairCode = fmt.Sprintf("%06d", time.Now().UnixNano()%1000000)
@@ -192,30 +198,94 @@ func currentPairCode() (string, int) {
 	return pairCode, int(time.Until(pairExpire).Seconds())
 }
 
-func createPairReq(code, token, name, ua, ip, fp string) (*PairReq, error) {
+func addFPAltLocked(d *Device, fp string) {
+	fp = strings.TrimSpace(fp)
+	if fp == "" || fp == d.FP {
+		return
+	}
+	for _, a := range d.FPAlt {
+		if a == fp {
+			return
+		}
+	}
+	d.FPAlt = append(d.FPAlt, fp)
+	if len(d.FPAlt) > 4 {
+		d.FPAlt = d.FPAlt[len(d.FPAlt)-4:]
+	}
+}
+
+// upgradeDeviceFPLocked 把新指纹升为当前指纹，并保留旧指纹/旧算法指纹作为别名；
+// 这样升级后老版本配对记录还能命中一次，随后自动迁移到 v2。
+func upgradeDeviceFPLocked(d *Device, fp, fpLegacy string) {
+	fp = strings.TrimSpace(fp)
+	fpLegacy = strings.TrimSpace(fpLegacy)
+	if fp == "" {
+		// 只有旧算法指纹请求时只登记为别名，不能把已升级的 v2 指纹降级。
+		if d.FP == "" {
+			d.FP = fpLegacy
+		} else {
+			addFPAltLocked(d, fpLegacy)
+		}
+		return
+	}
+	if d.FP != fp {
+		old := d.FP
+		d.FP = fp
+		addFPAltLocked(d, old)
+	}
+	addFPAltLocked(d, fpLegacy)
+}
+
+func deviceHasFPLocked(d *Device, fps ...string) bool {
+	for _, fp := range fps {
+		fp = strings.TrimSpace(fp)
+		if fp == "" {
+			continue
+		}
+		if d.FP == fp {
+			return true
+		}
+		for _, a := range d.FPAlt {
+			if a == fp {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func findDeviceByFPLocked(fps ...string) *Device {
+	for i := range devices {
+		d := &devices[i]
+		if d.Local || d.Revoked {
+			continue
+		}
+		if deviceHasFPLocked(d, fps...) {
+			return d
+		}
+	}
+	return nil
+}
+
+func createPairReq(code, token, name, ua, ip, fp, fpLegacy string) (*PairReq, error) {
 	authMu.Lock()
 	defer authMu.Unlock()
 	// 机器指纹命中已批准设备：直接复用该设备并建会话，不用主机再批准（也不需要配对码/令牌）
-	if fp != "" {
-		for i := range devices {
-			d := &devices[i]
-			if d.Local || d.Revoked || d.FP == "" || d.FP != fp {
-				continue
-			}
-			dtok := randID(32)
-			d.TokenHash = hashSID(dtok)
-			if name != "" {
-				d.Name = clip(name, 10)
-			}
-			d.UA = clip(ua, 120)
-			d.IP = ip
-			d.LastSeen = time.Now().Unix()
-			saveDevices()
-			sid := newSessionLocked(d.ID, ip)
-			req := &PairReq{ID: randID(8), Name: d.Name, UA: d.UA, IP: ip, Created: time.Now().Unix(), Status: "approved", DeviceID: d.ID, SID: sid, DTok: dtok, FP: fp}
-			pairReqs[req.ID] = req
-			return req, nil
+	if d := findDeviceByFPLocked(fp, fpLegacy); d != nil {
+		dtok := randID(32)
+		d.TokenHash = hashSID(dtok)
+		if name != "" {
+			d.Name = clip(name, 40)
 		}
+		d.UA = clip(ua, 120)
+		d.IP = ip
+		d.LastSeen = time.Now().Unix()
+		upgradeDeviceFPLocked(d, fp, fpLegacy)
+		saveDevices()
+		sid := newSessionLocked(d.ID, ip)
+		req := &PairReq{ID: randID(8), Name: d.Name, UA: d.UA, IP: ip, Created: time.Now().Unix(), Status: "approved", DeviceID: d.ID, SID: sid, DTok: dtok, FP: d.FP, FPLegacy: fpLegacy}
+		pairReqs[req.ID] = req
+		return req, nil
 	}
 	codeOK := code != "" && !time.Now().After(pairExpire) && code == pairCode
 	tokenOK := token != "" && verifyAccessToken(token)
@@ -232,7 +302,7 @@ func createPairReq(code, token, name, ua, ip, fp string) (*PairReq, error) {
 	if codeOK {
 		pairExpire = time.Now().Add(-time.Second)
 	}
-	req := &PairReq{ID: randID(8), Name: clip(name, 40), UA: clip(ua, 120), IP: ip, Created: time.Now().Unix(), Status: "pending", FP: fp}
+	req := &PairReq{ID: randID(8), Name: clip(name, 40), UA: clip(ua, 120), IP: ip, Created: time.Now().Unix(), Status: "pending", FP: fp, FPLegacy: fpLegacy}
 	pairReqs[req.ID] = req
 	return req, nil
 }
@@ -252,7 +322,28 @@ func approvePair(id string) (*PairReq, error) {
 		return nil, errors.New("配对请求不存在或已处理")
 	}
 	dtok := randID(32)
+	// 同一指纹已经有活动设备时，直接复用，避免并发/多浏览器产生重复设备。
+	if d := findDeviceByFPLocked(req.FP, req.FPLegacy); d != nil {
+		d.Name = req.Name
+		d.UA = req.UA
+		d.IP = req.IP
+		d.LastSeen = time.Now().Unix()
+		d.TokenHash = hashSID(dtok)
+		upgradeDeviceFPLocked(d, req.FP, req.FPLegacy)
+		saveDevices()
+		req.DTok = dtok
+		req.SID = newSessionLocked(d.ID, req.IP)
+		req.Status = "approved"
+		req.DeviceID = d.ID
+		return req, nil
+	}
 	d := Device{ID: randID(8), Name: req.Name, UA: req.UA, IP: req.IP, Created: time.Now().Unix(), LastSeen: time.Now().Unix(), Scope: "full", TokenHash: hashSID(dtok), FP: req.FP}
+	if d.FP == "" {
+		d.FP = req.FPLegacy
+	}
+	if req.FPLegacy != "" && req.FPLegacy != d.FP {
+		d.FPAlt = append(d.FPAlt, req.FPLegacy)
+	}
 	devices = append(devices, d)
 	saveDevices()
 	req.DTok = dtok

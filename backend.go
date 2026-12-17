@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,11 +21,11 @@ import (
 type Backend interface {
 	Name() string
 	// Call 执行一个 OneBot v11 action，返回 HTTP 状态码与响应体（已是 OneBot JSON）
-	Call(action string, body []byte) (int, []byte, error)
+	Call(ctx context.Context, action string, body []byte) (int, []byte, error)
 	// Events 把协议端的事件流中继给浏览器（内部处理 WS 升级）
 	Events(w http.ResponseWriter, r *http.Request)
 	// Probe 探活：返回 get_login_info 的 data 字段
-	Probe() (map[string]any, error)
+	Probe(ctx context.Context) (map[string]any, error)
 }
 
 var backend Backend
@@ -56,11 +57,11 @@ type onebotBackend struct {
 
 func (b *onebotBackend) Name() string { return "onebot11" }
 
-func (b *onebotBackend) Call(action string, body []byte) (int, []byte, error) {
+func (b *onebotBackend) Call(ctx context.Context, action string, body []byte) (int, []byte, error) {
 	if action == "" {
 		return 0, nil, errors.New("missing action")
 	}
-	req, err := http.NewRequest(http.MethodPost, b.httpBase+"/"+action, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.httpBase+"/"+action, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -80,8 +81,10 @@ func (b *onebotBackend) Call(action string, body []byte) (int, []byte, error) {
 	return resp.StatusCode, out, nil
 }
 
-func (b *onebotBackend) Probe() (map[string]any, error) {
-	st, body, err := b.Call("get_login_info", []byte("{}"))
+func (b *onebotBackend) Probe(ctx context.Context) (map[string]any, error) {
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	st, body, err := b.Call(pctx, "get_login_info", []byte("{}"))
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +159,7 @@ type milkyBackend struct{}
 
 func (b *milkyBackend) Name() string { return "milky" }
 
-func (b *milkyBackend) Call(action string, body []byte) (int, []byte, error) {
+func (b *milkyBackend) Call(ctx context.Context, action string, body []byte) (int, []byte, error) {
 	return http.StatusNotImplemented, []byte(`{"status":"failed","retcode":501,"message":"milky backend not implemented"}`), nil
 }
 
@@ -164,6 +167,6 @@ func (b *milkyBackend) Events(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "milky backend not implemented", http.StatusNotImplemented)
 }
 
-func (b *milkyBackend) Probe() (map[string]any, error) {
+func (b *milkyBackend) Probe(ctx context.Context) (map[string]any, error) {
 	return nil, errors.New("milky backend not implemented")
 }
