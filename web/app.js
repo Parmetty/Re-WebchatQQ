@@ -67,6 +67,7 @@ function applyTheme() {
 
 /* ---------------- API ---------------- */
 let booting = true;
+let serverReady = false;
 async function api(action, params = {}) {
   const r = await fetch('/onebot/api/' + action, {
     method: 'POST',
@@ -85,7 +86,7 @@ async function api(action, params = {}) {
   const j = await r.json().catch(() => ({ status: 'failed', message: '响应解析失败' }));
   if (j.status && j.status !== 'ok') {
     const msg = j.message || j.wording || (action + ' 失败');
-    if (!(booting && /协议端不可达|请求失败|响应/.test(msg))) toast(msg);
+    if (!(booting && /协议端不可达|请求失败|响应/.test(msg)) && !(!serverReady && /协议端不可达/.test(msg))) toast(msg);
   }
   return j;
 }
@@ -1184,17 +1185,28 @@ async function boot() {
   }
   renderList();
 
-  // 一次往返拿 健康+群+好友（高延迟隧道下省 2 个 RTT）
-  let b = null, ready = false;
-  for (let i = 0; i < 2; i++) {
+  // 一次往返拿 健康+群+好友（高延迟隧道下省 2 个 RTT）；冷启动时协议端/QQ 要 20-30s 才就绪，期间保持遮罩并显示阶段
+  let b = null, ready = false, tries = 0;
+  while (tries < 80) {
+    tries++;
     try { b = await fetchBootstrap(); } catch { b = null; }
     if (b === null) return;
     ready = applyBootstrap(b);
     if (ready) break;
-    await new Promise(r => setTimeout(r, 900));
+    const hm = b.health && b.health.managed;
+    const sub = document.getElementById('boot-sub');
+    if (sub) {
+      if (hm && hm.enabled && !hm.qqFound) sub.textContent = '正在启动协议端并查找 QQ 客户端…';
+      else if (hm && hm.enabled && hm.qqFound && !hm.injected) sub.textContent = '已找到 QQ，正在注入…';
+      else if (hm && hm.enabled && hm.injected && !hm.loggedIn) sub.textContent = '已注入 QQ，等待登录完成…';
+      else sub.textContent = '正在等待协议端就绪…（首次冷启动约需 10-30 秒）';
+    }
+    await new Promise(r => setTimeout(r, 1500));
   }
+  serverReady = ready;
   booting = false;
-  const bl = document.getElementById('boot-loading'); if (bl) bl.classList.add('hidden');
+  const bl = document.getElementById('boot-loading');
+  if (bl) bl.classList.add('hidden');
 
   // 集合（置顶/免打扰）同步：不阻塞界面
   fetch('/api/sets', { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null)).then(s => {
@@ -1209,29 +1221,34 @@ async function boot() {
     }
   }).catch(() => {});
 
-  connectWS();
-  if (innerWidth >= 1080) $('#app').dataset.members = 'on';
-  let last = null;
-  try { last = localStorage.getItem('qqweb_last'); } catch {}
-  if (last && state.convs[last]) openConv(last);
-  else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
-
-  // QQ 还没就绪：后台轮询 bootstrap，不阻塞界面
-  if (!ready) {
-    let tries = 0;
+  if (ready) {
+    connectWS();
+    if (innerWidth >= 1080) $('#app').dataset.members = 'on';
+    let last = null;
+    try { last = localStorage.getItem('qqweb_last'); } catch {}
+    if (last && state.convs[last]) openConv(last);
+    else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
+  } else {
+    // 超过等待仍没就绪：后台继续轮询，期间不触发需要协议端的请求，也不弹「协议端不可达」toast
+    let more = 0;
     const timer = setInterval(async () => {
-      tries++;
+      more++;
       try {
         const nb = await fetchBootstrap();
         if (nb === null) { clearInterval(timer); return; }
         if (applyBootstrap(nb)) {
           clearInterval(timer);
-          const sub = document.getElementById('boot-sub'); if (sub) sub.textContent = '';
+          serverReady = true;
           connectWS();
+          if (innerWidth >= 1080) $('#app').dataset.members = 'on';
+          let last = null;
+          try { last = localStorage.getItem('qqweb_last'); } catch {}
+          if (last && state.convs[last]) openConv(last);
+          else if (state.groups[0] && innerWidth > 720) openConv(convKey('group', state.groups[0].group_id));
         }
       } catch {}
-      if (tries > 90) clearInterval(timer);
-    }, 5000);
+      if (more > 120) clearInterval(timer);
+    }, 4000);
   }
 }
 
